@@ -201,7 +201,9 @@ const ChapterAccess = (() => {
 
   function resolveSelection() {
     const s = $("ca-subject").value;
-    const vals = [...$("ca-chapter").selectedOptions].map((o) => o.value);
+    let vals = [];
+    if (window.$ && window.$.fn.select2) vals = window.$("#ca-chapter").val() || [];
+    else vals = [...$("ca-chapter").selectedOptions].map((o) => o.value);
     if (!s || vals.length === 0) return { ids: [], keys: [], openKeys: [] };
     let keys = vals.includes("__all__") ? chapterKeysOf(s) : vals.filter((v) => v !== "__all__");
     keys = keys.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
@@ -226,7 +228,8 @@ const ChapterAccess = (() => {
     subj.replaceChildren(new Option("Select subject…", ""));
     Object.keys(manifest).sort().forEach((s) => subj.add(new Option(s, s)));
     subj.onchange = fillChapters;
-    $("ca-chapter").addEventListener("change", refresh);
+    if (window.$) window.$("#ca-chapter").on("change", refresh);
+    else $("ca-chapter").addEventListener("change", refresh);
     $("ca-grant-btn").onclick = () => openConfirm("grant");
     $("ca-revoke-btn").onclick = () => openConfirm("revoke");
     $("ca-confirm-input").oninput = () => { $("ca-confirm-btn").disabled = $("ca-confirm-input").value.trim().toUpperCase() !== "CONFIRM"; };
