@@ -415,6 +415,8 @@ body {
     background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; box-shadow: var(--card-shadow);
 }
 
+.chapter-card.is-locked { opacity: .8; border: 1px dashed var(--border-color) !important; }
+
 .option {
     cursor: pointer; padding: 1rem 1.25rem; margin-bottom: 1rem; background-color: var(--option-bg);
     border: 2px solid var(--border-color); border-radius: 8px; color: var(--text-main); transition: 0.2s;

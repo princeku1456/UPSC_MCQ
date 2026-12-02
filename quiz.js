@@ -78,6 +78,13 @@ let chapterFilterMode = "all";
 let currentChapterSubject = "";
 let revisionSubjectKey = "";
 let quizMode = "exam";
+let testView = null;                         // "subjects" or "chapters"
+
+AccessManager.onChange(() => {
+  const visible = document.getElementById("test-selection-section")?.style.display !== "none";
+  if (!visible) return;
+  testView === "chapters" ? renderChapters(currentChapterSubject) : renderSubjects();
+});
 
 function getChapterQuestionCount(chapters, chapId) {
   const raw = chapters && chapters[chapId];
@@ -94,7 +101,8 @@ function getInProgressChapterIds() {
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
     if (key && key.indexOf("quiz_progress_") === 0) {
-      ids.add(key.substring("quiz_progress_".length));
+      const chapterId = key.substring("quiz_progress_".length);
+      if (AccessManager.canAccess(chapterId)) ids.add(chapterId);
     }
   }
   return ids;
@@ -117,6 +125,7 @@ function formatLastAttempt(timestamp) {
 }
 
 async function renderSubjects() {
+  testView = "subjects";
   renderBreadcrumbs([
       { label: 'Home', onclick: 'showHome()' },
       { label: 'Dashboard', onclick: 'showDashboard()' },
@@ -142,7 +151,6 @@ async function renderSubjects() {
   const subjects = Object.keys(allQuizData).map((subjectKey) => {
     const chapters = allQuizData[subjectKey];
     const chapterIds = Object.keys(chapters);
-    const prefix = subjectKey.replace(/\s+/g, "_") + "_";
 
     const history = (userHistory || []).filter(
       (h) => h && h.subject === subjectKey
@@ -154,7 +162,10 @@ async function renderSubjects() {
     });
 
     const completedCount = chapterIds.filter((cid) =>
-      history.some((h) => h.chapterId === prefix + cid)
+      history.some((h) => h.chapterId === chapterIdOf(subjectKey, cid))
+    ).length;
+    const unlockedCount = chapterIds.filter((cid) =>
+      AccessManager.canAccess(chapterIdOf(subjectKey, cid))
     ).length;
     const progressPercent =
       chapterIds.length > 0
@@ -165,6 +176,7 @@ async function renderSubjects() {
       subjectKey,
       lastTs,
       completedCount,
+      unlockedCount,
       totalChapters: chapterIds.length,
       progressPercent,
     };
@@ -227,7 +239,7 @@ async function renderSubjects() {
                         : ""
                     }
                     <h5 class="card-title text-primary fw-bold">${s.subjectKey}</h5>
-                    <p class="text-muted small mb-3">${s.completedCount} / ${s.totalChapters} Chapters Done</p>
+                    <p class="text-muted small mb-3">${s.unlockedCount} / ${s.totalChapters} Chapters Unlocked</p>
                     <div class="mt-auto">
                         <div class="progress mb-2" style="height: 25px; background-color: var(--border-color); border-radius: 5px;">
                             <div class="progress-bar ${
@@ -277,6 +289,7 @@ function filterSubjects() {
  */
 function renderChapters(subjectKey) {
   currentChapterSubject = subjectKey;
+  testView = "chapters";
   renderBreadcrumbs([
       { label: 'Home', onclick: 'showHome()' },
       { label: 'Dashboard', onclick: 'showDashboard()' },
@@ -330,8 +343,8 @@ function renderChapters(subjectKey) {
     const col = document.createElement("div");
     col.className = "col-md-6 col-lg-4 mb-4 chapter-col";
 
-    const subjectPrefix = subjectKey.replace(/\s+/g, "_") + "_";
-    const fullChapterId = subjectPrefix + chapId;
+    const fullChapterId = chapterIdOf(subjectKey, chapId);
+    const locked = !AccessManager.canAccess(fullChapterId);
 
     const attempts = chapterAttempts.get(fullChapterId) || [];
     const latestResult = attempts[0] || null;
@@ -363,7 +376,14 @@ function renderChapters(subjectKey) {
     }
 
     let actionHtml = "";
-    if (hasTaken) {
+    if (locked) {
+      const requested = AccessManager.hasRequested(fullChapterId);
+      actionHtml = requested
+        ? `<button class="btn btn-outline-secondary w-100" disabled><i class="bi bi-hourglass-split me-1"></i>Request sent</button>`
+        : `<button class="btn btn-outline-primary w-100 request-btn"><i class="bi bi-lock-fill me-1"></i>Request access</button>`;
+      statusChip = '<span class="badge bg-dark"><i class="bi bi-lock-fill"></i> Locked</span>';
+      scoreHtml = "";               // hide Review/Retake: review needs the questions
+    } else if (hasTaken) {
       actionHtml = `
             <button class="btn btn-primary-custom w-100 review-perf-btn">👁 Review</button>
             <button class="btn btn-outline-secondary w-100 mt-2 retake-btn">↻ Retake</button>
@@ -375,7 +395,7 @@ function renderChapters(subjectKey) {
 
     col.dataset.status = status;
     col.innerHTML = `
-            <div class="card chapter-card h-100 border-0">
+            <div class="card chapter-card h-100 border-0 ${locked ? "is-locked" : ""}">
                 <div class="card-body d-flex flex-column p-4">
                     <div class="d-flex justify-content-between align-items-start mb-2">
                         <h5 class="card-title fw-bold text-dark mb-0">${chapId}</h5>
@@ -400,6 +420,11 @@ function renderChapters(subjectKey) {
     col.querySelector(".retake-btn")?.addEventListener("click", startOrRetake);
     col.querySelector(".review-perf-btn")?.addEventListener("click", () => {
       reviewTest(latestResult, "chapters");
+    });
+    col.querySelector(".request-btn")?.addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      try { await AccessManager.requestAccess(fullChapterId); toastr.success("Request sent to the admin."); renderChapters(subjectKey); }
+      catch { e.target.disabled = false; toastr.error("Could not send the request."); }
     });
 
     fragment.appendChild(col);
@@ -441,9 +466,18 @@ function openRevisionModal(subjectKey) {
   });
 
   sortedChapterIds.forEach((chapId) => {
+    const fullChapterId = chapterIdOf(subjectKey, chapId);
+    const locked = !AccessManager.canAccess(fullChapterId);
     const label = document.createElement("label");
     label.className = "list-group-item d-flex gap-2 align-items-center";
-    label.innerHTML = `
+    label.innerHTML = locked
+      ? `
+      <input class="form-check-input flex-shrink-0 revision-checkbox" type="checkbox" value="${chapId}" disabled>
+      <span class="text-muted">
+        <i class="bi bi-lock-fill me-1"></i>${chapId} · Locked
+      </span>
+    `
+      : `
       <input class="form-check-input flex-shrink-0 revision-checkbox" type="checkbox" value="${chapId}">
       <span>
         ${chapId}
@@ -466,14 +500,14 @@ function openRevisionModal(subjectKey) {
 }
 
 function selectAllRevisionTests() {
-  document.querySelectorAll(".revision-checkbox").forEach((cb) => {
+  document.querySelectorAll(".revision-checkbox:not(:disabled)").forEach((cb) => {
     cb.checked = true;
   });
   updateRevisionAvailable();
 }
 
 function clearRevisionTests() {
-  document.querySelectorAll(".revision-checkbox").forEach((cb) => {
+  document.querySelectorAll(".revision-checkbox:not(:disabled)").forEach((cb) => {
     cb.checked = false;
   });
   updateRevisionAvailable();
@@ -541,12 +575,20 @@ async function generateRevisionTest(subjectKey) {
 
   try {
     let combinedQuestions = [];
-    const subjectPrefix = subjectKey.replace(/\s+/g, "_") + "_";
+    let skippedLocked = false;
 
     for (let i = 0; i < checkboxes.length; i++) {
       const chapId = checkboxes[i].value;
-      const fullChapterId = subjectPrefix + chapId;
-      const questions = await DataManager.fetchQuizQuestions(fullChapterId);
+      const fullChapterId = chapterIdOf(subjectKey, chapId);
+      if (!AccessManager.canAccess(fullChapterId)) { skippedLocked = true; continue; }
+
+      let questions;
+      try {
+        questions = await DataManager.fetchQuizQuestions(fullChapterId);
+      } catch (e) {
+        if (e && e.name === "AccessDeniedError") { skippedLocked = true; continue; }
+        throw e;
+      }
 
       if (questions && questions.length > 0) {
         const latestResult = latestResultsMap.get(fullChapterId);
@@ -589,6 +631,8 @@ async function generateRevisionTest(subjectKey) {
         combinedQuestions = combinedQuestions.concat(taggedQuestions);
       }
     }
+
+    if (skippedLocked) toastr.warning("Skipped locked chapters.");
 
     if (combinedQuestions.length === 0) {
       toastr.error("No questions found matching your filter criteria.");
@@ -822,12 +866,18 @@ async function loadQuiz(
   if (!currentUser || !currentUser.emailVerified) return showHome();
   isPracticeMode = false;
   currentSubject = subjectKey;
-  currentChapterId = subjectKey.replace(/\s+/g, "_") + "_" + chapterId;
+  currentChapterId = chapterIdOf(subjectKey, chapterId);
   currentChapterName = decodeURIComponent(chapterName);
 
   isReviewMode = reviewMode;
   reviewSource = source;
   let savedTime = null;
+
+  await AccessManager.whenReady();
+  if (!AccessManager.canAccess(currentChapterId)) {
+    toastr.warning("This chapter is locked. Request access from the chapter list.");
+    return showTestSelection();
+  }
 
   // Show Modal immediately in Take Test mode (unless auto-resuming)
   if (!reviewMode) {
@@ -957,6 +1007,11 @@ async function loadQuiz(
       }
     }
   } catch (error) {
+    if (error && error.name === "AccessDeniedError") {
+      document.getElementById("startQuizModal") && bootstrap.Modal.getInstance(document.getElementById("startQuizModal"))?.hide();
+      toastr.error("You do not have access to this chapter.");
+      return showTestSelection();
+    }
     console.error("Firebase fetch error:", error);
     toastr.error("Failed to load questions.");
     showDashboard();
@@ -2874,7 +2929,7 @@ async function saveResultToCloud(resultObject, leaderboardEntry, now, percentage
     await DataManager.invalidateCache(`global_stats_${currentChapterId}`);
     await DataManager.invalidateCache(`user_history_${currentUser.uid}`);
 
-    if (!currentChapterId.startsWith("revision_")) {
+    if (!currentChapterId.startsWith("revision_") && !currentChapterId.startsWith("retry_")) {
       const statsRef = db.collection("chapter_stats").doc(currentChapterId);
       try {
         await db.runTransaction(async (transaction) => {
@@ -2973,6 +3028,10 @@ async function saveResultToCloud(resultObject, leaderboardEntry, now, percentage
         }%</strong>. (Avg: ${stats.avg.toFixed(1)}%)`;
     }
   } catch (error) {
+    if (error && error.code === "permission-denied") {
+      toastr.warning("Your access to this chapter was removed while you were taking the test, so this result was not saved.");
+      return;                      // no retry button: retrying would be refused again
+    }
     console.error("Result save failed:", error);
     const el = statsLoadingEl();
     if (el) el.innerHTML = "Your result could not be saved to the cloud.";
