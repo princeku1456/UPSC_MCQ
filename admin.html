@@ -424,19 +424,23 @@
       <div id="tab-chapter-access" class="tab-pane fade">
         <div class="row g-2 mb-3">
           <div class="col-md-5"><select id="ca-subject" class="form-select" aria-label="Subject"></select></div>
-          <div class="col-md-7"><select id="ca-chapter" class="form-select" aria-label="Chapter"></select></div>
+          <div class="col-md-7"><select id="ca-chapter" class="form-select" aria-label="Chapter" multiple></select></div>
         </div>
+        <div class="small text-muted mb-3">Use Ctrl/Cmd-click to select several chapters, or choose <strong>All chapters</strong>.</div>
         <div id="ca-open-warning" class="alert alert-info d-none">
-          This chapter is open for everyone through <code>access-config.js</code>, so removing individual grants changes nothing.
-          To close it, remove it from <code>OPEN_CHAPTERS</code>, then deploy the rules and the site.
+          Some selected chapters are open for everyone through <code>access-config.js</code>, so grants on them change nothing.
+          To close them, remove them from <code>OPEN_CHAPTERS</code>, then deploy the rules and the site.
         </div>
         <div class="card mb-4"><div class="card-body">
-          <div class="fw-bold mb-2" id="ca-count">Select a chapter</div>
+          <div class="fw-bold mb-2" id="ca-count">Select chapter(s)</div>
           <ul id="ca-list" class="small text-muted mb-3"></ul>
-          <button id="ca-revoke-btn" class="btn btn-danger" disabled>Remove access for all users</button>
+          <div class="d-flex gap-2 flex-wrap">
+            <button id="ca-grant-btn" class="btn btn-success" disabled>Add access for all users</button>
+            <button id="ca-revoke-btn" class="btn btn-danger" disabled>Remove access for all users</button>
+          </div>
           <div id="ca-result" class="mt-3" role="status"></div>
         </div></div>
-        <h6 class="fw-bold">Recent bulk removals</h6>
+        <h6 class="fw-bold">Recent bulk changes</h6>
         <table class="table table-sm align-middle"><tbody id="ca-runs"></tbody></table>
       </div>
       </div>
@@ -510,15 +514,15 @@
     <!-- Chapter Access Confirm Modal -->
     <div class="modal fade" id="ca-confirm-modal" tabindex="-1" aria-hidden="true">
       <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
-        <div class="modal-header"><h5 class="modal-title">Remove access for all users?</h5></div>
+        <div class="modal-header"><h5 class="modal-title" id="ca-confirm-title">Confirm bulk access change</h5></div>
         <div class="modal-body">
           <p id="ca-confirm-text"></p>
-          <label for="ca-confirm-input" class="form-label small fw-bold">Type the chapter key to confirm</label>
+          <label for="ca-confirm-input" class="form-label small fw-bold">Type CONFIRM to continue</label>
           <input id="ca-confirm-input" class="form-control" autocomplete="off" />
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
-          <button type="button" class="btn btn-danger" id="ca-confirm-btn" disabled>Remove for everyone</button>
+          <button type="button" class="btn btn-danger" id="ca-confirm-btn" disabled>Confirm</button>
         </div>
       </div></div>
     </div>

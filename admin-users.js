@@ -86,8 +86,9 @@ const AdminUsers = (() => {
       const all = document.createElement("input"); all.type = "checkbox"; all.className = "form-check-input me-2";
       const grantable = ids.filter((c) => !OPEN_CHAPTER_SET.has(c.id));
       all.checked = grantable.length > 0 && grantable.every((c) => current.draft.has(c.id));
+      all.indeterminate = !all.checked && grantable.some((c) => current.draft.has(c.id));
       all.onchange = () => { grantable.forEach((c) => (all.checked ? current.draft.add(c.id) : current.draft.delete(c.id))); renderTree(); };
-      head.append(all, subject); box.append(head);
+      head.append(all, subject + " (all chapters)"); box.append(head);
       ids.forEach((c) => {
         const l = document.createElement("label"); l.className = "d-block ms-4";
         const cb = document.createElement("input"); cb.type = "checkbox"; cb.className = "form-check-input me-2";
@@ -192,9 +193,32 @@ const ChapterAccess = (() => {
   const $ = (id) => document.getElementById(id);
   const FV = () => firebase.firestore.FieldValue;
   const me = () => firebase.auth().currentUser.uid;
-  let manifest = null, chapterId = null, chapterKey = "";
+  let manifest = null, subjectKey = "", targetIds = [], targetKeys = [], pendingAction = null;
 
-  const holders = (n) => db.collection("users").where("grantedChapters", "array-contains", chapterId).limit(n);
+  function chapterKeysOf(subject) {
+    return Object.keys(manifest[subject] || {}).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  }
+
+  function resolveSelection() {
+    const s = $("ca-subject").value;
+    const vals = [...$("ca-chapter").selectedOptions].map((o) => o.value);
+    if (!s || vals.length === 0) return { ids: [], keys: [], openKeys: [] };
+    let keys = vals.includes("__all__") ? chapterKeysOf(s) : vals.filter((v) => v !== "__all__");
+    keys = keys.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    const ids = [], openKeys = [];
+    keys.forEach((k) => {
+      const id = chapterIdOf(s, k);
+      if (OPEN_CHAPTER_SET.has(id)) openKeys.push(k);
+      else ids.push(id);
+    });
+    return { ids, keys, openKeys };
+  }
+
+  function initChapterSelect() {
+    if (window.$ && window.$.fn.select2) {
+      window.$("#ca-chapter").select2({ placeholder: "Select chapter(s)…", allowClear: true, width: "100%" });
+    }
+  }
 
   async function init() {
     manifest = await DataManager.fetchQuizManifest();
@@ -202,54 +226,116 @@ const ChapterAccess = (() => {
     subj.replaceChildren(new Option("Select subject…", ""));
     Object.keys(manifest).sort().forEach((s) => subj.add(new Option(s, s)));
     subj.onchange = fillChapters;
-    $("ca-chapter").onchange = refresh;
-    $("ca-revoke-btn").onclick = openConfirm;
-    $("ca-confirm-input").oninput = () => { $("ca-confirm-btn").disabled = $("ca-confirm-input").value.trim() !== chapterKey; };
-    $("ca-confirm-btn").onclick = revokeForAll;
+    $("ca-chapter").addEventListener("change", refresh);
+    $("ca-grant-btn").onclick = () => openConfirm("grant");
+    $("ca-revoke-btn").onclick = () => openConfirm("revoke");
+    $("ca-confirm-input").oninput = () => { $("ca-confirm-btn").disabled = $("ca-confirm-input").value.trim().toUpperCase() !== "CONFIRM"; };
+    $("ca-confirm-btn").onclick = runBulkAction;
+    fillChapters();
     loadRecentRuns();
   }
 
   function fillChapters() {
-    const sel = $("ca-chapter"); sel.replaceChildren(new Option("Select chapter…", ""));
+    const sel = $("ca-chapter");
+    if (window.$ && window.$.fn.select2 && window.$(sel).data("select2")) window.$(sel).select2("destroy");
+    sel.replaceChildren(new Option("All chapters", "__all__"));
     const s = $("ca-subject").value;
-    if (s) Object.keys(manifest[s]).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).forEach((k) => sel.add(new Option(k, k)));
+    if (s) chapterKeysOf(s).forEach((k) => sel.add(new Option(k, k)));
+    initChapterSelect();
     refresh();
   }
 
-  async function refresh() {
+  function refresh() {
     $("ca-result").replaceChildren(); $("ca-list").replaceChildren();
-    const s = $("ca-subject").value, k = $("ca-chapter").value;
-    if (!s || !k) { chapterId = null; $("ca-count").textContent = "Select a chapter"; $("ca-revoke-btn").disabled = true; return; }
-    chapterId = chapterIdOf(s, k); chapterKey = k;
-    const isOpen = OPEN_CHAPTER_SET.has(chapterId);
-    $("ca-open-warning").classList.toggle("d-none", !isOpen);
-    const snap = await holders(1000).get();
-    $("ca-count").textContent = snap.empty
-      ? "No user has been granted this chapter."
-      : `${snap.size >= 1000 ? "1000+" : snap.size} user(s) have been granted this chapter.`;
-    snap.docs.slice(0, 25).forEach((d) => {
-      const u = d.data(); const li = document.createElement("li");
-      li.textContent = `${u.fullName || "—"} · ${u.email || ""} · ${u.mobile || ""}`;
+    subjectKey = $("ca-subject").value;
+    const sel = resolveSelection();
+    targetIds = sel.ids; targetKeys = sel.keys;
+    const hasOpen = sel.openKeys.length > 0;
+    $("ca-open-warning").classList.toggle("d-none", !hasOpen);
+    if (!subjectKey || targetIds.length === 0) {
+      $("ca-count").textContent = "Select chapter(s)";
+      $("ca-grant-btn").disabled = true;
+      $("ca-revoke-btn").disabled = true;
+      return;
+    }
+    $("ca-count").textContent = `${targetKeys.length} chapter(s) selected — ${targetIds.length} locked chapter(s) will be affected.`;
+    targetKeys.forEach((k) => {
+      const li = document.createElement("li");
+      li.textContent = sel.openKeys.includes(k) ? `${k} (open for everyone)` : k;
       $("ca-list").appendChild(li);
     });
-    $("ca-revoke-btn").disabled = isOpen || snap.empty;
+    $("ca-grant-btn").disabled = false;
+    $("ca-revoke-btn").disabled = false;
   }
 
-  function openConfirm() {
-    $("ca-confirm-text").textContent = `This removes "${chapterKey}" from every user who has it. They lose access immediately. You can undo it afterwards.`;
+  function openConfirm(action) {
+    pendingAction = action;
+    const sel = resolveSelection();
+    targetIds = sel.ids; targetKeys = sel.keys;
+    const verb = action === "grant" ? "grant to all eligible (pending/verified) users" : "remove from every user who has them";
+    $("ca-confirm-title").textContent = action === "grant" ? "Add access for all users?" : "Remove access for all users?";
+    $("ca-confirm-text").textContent = `This will ${verb}: ${targetKeys.join(", ")}. Users see the change immediately. You can undo it afterwards.`;
     $("ca-confirm-input").value = ""; $("ca-confirm-btn").disabled = true;
     bootstrap.Modal.getOrCreateInstance($("ca-confirm-modal")).show();
   }
 
-  async function revokeForAll() {
-    const id = chapterId, key = chapterKey;
+  async function runBulkAction() {
+    const action = pendingAction;
+    const ids = targetIds;
+    if (!ids.length) return;
     bootstrap.Modal.getInstance($("ca-confirm-modal")).hide();
+    $("ca-grant-btn").disabled = true;
     $("ca-revoke-btn").disabled = true;
     const runId = db.collection("access_log").doc().id;
     const say = (t) => { $("ca-result").textContent = t; };
     let total = 0;
     try {
-      for (let pass = 0; pass < 100; pass++) {                       // 100 x 400 = 40,000 users maximum per click
+      if (action === "grant") {
+        total = await grantForAll(ids, runId, say);
+        say(`Done. Granted ${ids.length} chapter(s) to ${total} user(s).`);
+        toastr.success("Access granted for everyone.");
+      } else {
+        total = await revokeForAll(ids, runId, say);
+        say(`Done. Removed ${ids.length} chapter(s) from ${total} user(s).`);
+        toastr.success("Access removed for everyone.");
+      }
+    } catch (e) {
+      console.error(e);
+      say(`Stopped after ${total} user(s). Nothing is lost: run it again to continue.`);
+      toastr.error("Bulk change was interrupted.");
+    } finally { refresh(); loadRecentRuns(); }
+  }
+
+  async function grantForAll(ids, runId, say) {
+    let total = 0, lastDoc = null;
+    for (let pass = 0; pass < 100; pass++) {
+      let q = db.collection("users").orderBy(firebase.firestore.FieldPath.documentId()).limit(BULK_CHUNK);
+      if (lastDoc) q = q.startAfter(lastDoc);
+      const snap = await q.get();
+      if (snap.empty) break;
+      const uids = [], batch = db.batch();
+      snap.forEach((d) => {
+        const u = d.data();
+        if (u.status !== "pending" && u.status !== "verified") return;   // skip suspended / incomplete profiles
+        uids.push(d.id);
+        batch.update(d.ref, { grantedChapters: FV().arrayUnion(...ids), accessUpdatedBy: me(), accessUpdatedAt: FV().serverTimestamp() });
+      });
+      lastDoc = snap.docs[snap.docs.length - 1];
+      if (uids.length) {
+        batch.set(db.collection("access_log").doc(), {
+          adminUid: me(), action: "bulk_grant", chapterIds: ids, runId, targetUids: uids, added: ids, removed: [], at: FV().serverTimestamp(),
+        });
+        await batch.commit();
+        total += uids.length; say(`Granted to ${total} user(s)…`);
+      }
+    }
+    return total;
+  }
+
+  async function revokeForAll(ids, runId, say) {
+    let total = 0;
+    for (const id of ids) {
+      for (let pass = 0; pass < 100; pass++) {
         const snap = await db.collection("users").where("grantedChapters", "array-contains", id).limit(BULK_CHUNK).get();
         if (snap.empty) break;
         const uids = [], batch = db.batch();
@@ -258,61 +344,101 @@ const ChapterAccess = (() => {
           batch.update(d.ref, { grantedChapters: FV().arrayRemove(id), accessUpdatedBy: me(), accessUpdatedAt: FV().serverTimestamp() });
         });
         batch.set(db.collection("access_log").doc(), {
-          adminUid: me(), action: "bulk_revoke", chapterId: id, runId, targetUids: uids, added: [], removed: [id], at: FV().serverTimestamp(),
+          adminUid: me(), action: "bulk_revoke", chapterIds: [id], runId, targetUids: uids, added: [], removed: [id], at: FV().serverTimestamp(),
         });
-        await batch.commit();                                          // 400 updates + 1 log entry, all or nothing
+        await batch.commit();
         total += uids.length; say(`Removed from ${total} user(s)…`);
       }
-      const left = await db.collection("users").where("grantedChapters", "array-contains", id).limit(1).get();
-      if (!left.empty) { say(`Removed from ${total} user(s), but someone still has it (granted during the run?). Click again to finish.`); toastr.warning("Not finished. Run it again."); }
-      else { say(`Done. "${key}" removed from ${total} user(s). Nobody has it any more.`); toastr.success("Access removed for everyone."); }
-    } catch (e) {
-      console.error(e);
-      say(`Stopped after ${total} user(s). Nothing is lost: click the button again to continue.`);
-      toastr.error("Bulk removal was interrupted.");
-    } finally { refresh(); loadRecentRuns(); }
+    }
+    return total;
   }
 
-  async function undo(runId, id) {
-    if (!confirm("Give this chapter back to everyone it was removed from in that run?")) return;
-    const logs = await db.collection("access_log").where("runId", "==", runId).where("action", "==", "bulk_revoke").get();
-    const uids = logs.docs.flatMap((d) => d.data().targetUids || []);
-    let restored = 0;
+  async function undo(runId, kind) {
+    const msg = kind === "grant"
+      ? "Remove these chapters from everyone they were granted to in that run?"
+      : "Give these chapters back to everyone they were removed from in that run?";
+    if (!confirm(msg)) return;
+    const logs = await db.collection("access_log").where("runId", "==", runId).get();
+    const revokeEntries = [], grantEntries = [];
+    logs.forEach((d) => {
+      const l = d.data();
+      if (l.action === "bulk_revoke") revokeEntries.push(l);
+      else if (l.action === "bulk_grant") grantEntries.push(l);
+    });
+    let n = 0;
     try {
-      for (let i = 0; i < uids.length; i += BULK_CHUNK) {
-        const part = uids.slice(i, i + BULK_CHUNK), batch = db.batch();
-        part.forEach((uid) => batch.update(db.collection("users").doc(uid),
-          { grantedChapters: FV().arrayUnion(id), accessUpdatedBy: me(), accessUpdatedAt: FV().serverTimestamp() }));
-        batch.set(db.collection("access_log").doc(), {
-          adminUid: me(), action: "bulk_restore", chapterId: id, runId, targetUids: part, added: [id], removed: [], at: FV().serverTimestamp(),
-        });
-        await batch.commit(); restored += part.length;
-      }
-      toastr.success(`Restored for ${restored} user(s).`);
+      if (revokeEntries.length) n += await restoreRevoke(revokeEntries, runId);
+      if (grantEntries.length) n += await ungrant(grantEntries, runId);
+      toastr.success(`Undone for ${n} user(s).`);
     } catch (e) {
-      // most likely a student profile was deleted in the console since; remove that id from the log run and retry
-      console.error(e); toastr.error(`Restored ${restored} user(s), then stopped. See the console.`);
+      console.error(e); toastr.error(`Undone for ${n} user(s), then stopped. See the console.`);
     }
     loadRecentRuns(); refresh();
   }
 
+  async function restoreRevoke(entries, runId) {
+    const byChapter = new Map();
+    entries.forEach((l) => {
+      (l.chapterIds || []).forEach((cid) => {
+        if (!byChapter.has(cid)) byChapter.set(cid, new Set());
+        (l.targetUids || []).forEach((uid) => byChapter.get(cid).add(uid));
+      });
+    });
+    let restored = 0;
+    for (const [cid, uidSet] of byChapter) {
+      const uids = [...uidSet];
+      for (let i = 0; i < uids.length; i += BULK_CHUNK) {
+        const part = uids.slice(i, i + BULK_CHUNK), batch = db.batch();
+        part.forEach((uid) => batch.update(db.collection("users").doc(uid),
+          { grantedChapters: FV().arrayUnion(cid), accessUpdatedBy: me(), accessUpdatedAt: FV().serverTimestamp() }));
+        batch.set(db.collection("access_log").doc(), {
+          adminUid: me(), action: "bulk_restore", chapterIds: [cid], runId, targetUids: part, added: [cid], removed: [], at: FV().serverTimestamp(),
+        });
+        await batch.commit(); restored += part.length;
+      }
+    }
+    return restored;
+  }
+
+  async function ungrant(entries, runId) {
+    const uids = [...new Set(entries.flatMap((l) => l.targetUids || []))];
+    const chapterIds = entries[0] ? (entries[0].chapterIds || []) : [];
+    let removed = 0;
+    for (let i = 0; i < uids.length; i += BULK_CHUNK) {
+      const part = uids.slice(i, i + BULK_CHUNK), batch = db.batch();
+      part.forEach((uid) => batch.update(db.collection("users").doc(uid),
+        { grantedChapters: FV().arrayRemove(...chapterIds), accessUpdatedBy: me(), accessUpdatedAt: FV().serverTimestamp() }));
+      batch.set(db.collection("access_log").doc(), {
+        adminUid: me(), action: "bulk_ungrant", chapterIds, runId, targetUids: part, added: [], removed: chapterIds, at: FV().serverTimestamp(),
+      });
+      await batch.commit(); removed += part.length;
+    }
+    return removed;
+  }
+
   async function loadRecentRuns() {
-    const snap = await db.collection("access_log").where("action", "in", ["bulk_revoke", "bulk_restore"]).orderBy("at", "desc").limit(60).get();
+    const snap = await db.collection("access_log").where("action", "in", ["bulk_revoke", "bulk_restore", "bulk_grant", "bulk_ungrant"]).orderBy("at", "desc").limit(100).get();
     const runs = new Map();                                            // runId -> summary
     snap.forEach((d) => {
-      const l = d.data(); const r = runs.get(l.runId) || { chapterId: l.chapterId, revoked: 0, restored: false, at: l.at };
-      if (l.action === "bulk_revoke") r.revoked += (l.targetUids || []).length; else r.restored = true;
+      const l = d.data();
+      const r = runs.get(l.runId) || { chapterIds: new Set(), kind: null, affected: 0, undone: false, at: l.at };
+      (l.chapterIds || (l.chapterId ? [l.chapterId] : [])).forEach((c) => r.chapterIds.add(c));
+      if (l.action === "bulk_revoke") { r.kind = r.kind || "revoke"; r.affected += (l.targetUids || []).length; }
+      else if (l.action === "bulk_grant") { r.kind = r.kind || "grant"; r.affected += (l.targetUids || []).length; }
+      else if (l.action === "bulk_restore" || l.action === "bulk_ungrant") { r.undone = true; }
       runs.set(l.runId, r);
     });
     const body = $("ca-runs"); body.replaceChildren();
     runs.forEach((r, runId) => {
       const tr = document.createElement("tr");
-      [r.at ? r.at.toDate().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "", r.chapterId, `${r.revoked} user(s)`].forEach((t) => {
+      const chapters = [...r.chapterIds].sort();
+      const label = `${r.kind === "grant" ? "Granted" : "Removed"} · ${chapters.join(", ")}`;
+      [r.at ? r.at.toDate().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "", label, `${r.affected} user(s)`].forEach((t) => {
         const td = document.createElement("td"); td.textContent = t; tr.appendChild(td);
       });
       const td = document.createElement("td");
-      if (r.restored) td.textContent = "Restored";
-      else { const b = document.createElement("button"); b.className = "btn btn-sm btn-outline-secondary"; b.textContent = "Undo"; b.onclick = () => undo(runId, r.chapterId); td.appendChild(b); }
+      if (r.undone) td.textContent = "Undone";
+      else { const b = document.createElement("button"); b.className = "btn btn-sm btn-outline-secondary"; b.textContent = "Undo"; b.onclick = () => undo(runId, r.kind); td.appendChild(b); }
       tr.appendChild(td); body.appendChild(tr);
     });
   }
