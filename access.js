@@ -1,0 +1,150 @@
+/* access.js — client-side access state. UX + cache hygiene only. Firestore rules are the authority. */
+
+class AccessDeniedError extends Error {
+  constructor(chapterId) { super("ACCESS_DENIED:" + chapterId); this.name = "AccessDeniedError"; this.chapterId = chapterId; }
+}
+
+const AccessManager = (() => {
+  const fdb = () => firebase.firestore();
+  const blank = () => ({
+    uid: null, ready: false, isAdmin: false, status: null,
+    profile: null, profileComplete: false,
+    granted: new Set(), requests: new Set(),
+  });
+  let st = blank(), unsub = null, resolveReady, readyPromise;
+  const listeners = new Set();
+  const newReady = () => { readyPromise = new Promise((r) => (resolveReady = r)); };
+  newReady();
+  const emit = () => listeners.forEach((fn) => { try { fn(st); } catch (e) { console.error(e); } });
+
+  function canAccess(chapterId) {
+    if (!ACCESS_ENFORCEMENT) return true;
+    if (!st.ready) return false;
+    if (st.isAdmin) return true;
+    if (!st.profileComplete) return false;                       // no name/mobile on file = no access
+    if (!st.status || st.status === "suspended") return false;
+    if (OPEN_CHAPTER_SET.has(chapterId)) return true;
+    return st.status === "verified" && st.granted.has(chapterId);
+  }
+
+  // true while the user must fill in the name/mobile form (Google first login, migrated users)
+  const needsProfile = () => ACCESS_ENFORCEMENT && st.ready && !st.isAdmin && !st.profileComplete;
+
+  // shared device safety: never let user B see user A's cached questions / half-finished quizzes
+  async function purgeOnUserSwitch(uid) {
+    const last = localStorage.getItem("access_last_uid");
+    if (last && last !== uid) {
+      await DataManager.invalidateCacheByPrefix("quiz_questions_");
+      DataManager.cache.quizzes = {};
+      Object.keys(localStorage).filter((k) => k.startsWith("quiz_progress_")).forEach((k) => localStorage.removeItem(k));
+    }
+    localStorage.setItem("access_last_uid", uid);
+  }
+
+  // drop cached questions for chapters the user can no longer open (revoked / suspended / downgraded)
+  async function purgeInaccessible() {
+    const keys = await IDB.getAllKeys();
+    for (const k of keys) {
+      if (typeof k !== "string" || !k.startsWith("quiz_questions_")) continue;
+      const id = k.slice("quiz_questions_".length);
+      if (!canAccess(id)) { await IDB.delete(k); delete DataManager.cache.quizzes[id]; }
+    }
+  }
+
+  async function loadMyRequests() {
+    try {
+      const q = await fdb().collection("access_requests").where("uid", "==", st.uid).get();
+      st.requests = new Set(q.docs.map((d) => d.data().chapterId));
+    } catch (e) { console.warn("requests load failed", e); }
+  }
+
+  async function init(user) {
+    stop(); newReady(); st = blank(); st.uid = user.uid;
+    await purgeOnUserSwitch(user.uid);
+
+    const adm = await fdb().collection("admins").doc(user.uid).get().catch(() => null);
+    st.isAdmin = !!(adm && adm.exists);
+    if (st.isAdmin) { st.ready = true; resolveReady(); emit(); return; }
+
+    await new Promise((resolve) => {
+      let first = true;
+      unsub = fdb().collection("users").doc(user.uid).onSnapshot(
+        async (snap) => {
+          const d = snap.exists ? snap.data() : null;
+          st.profile = d;
+          st.status = d ? d.status : null;
+          st.granted = new Set((d && d.grantedChapters) || []);
+          st.profileComplete = !!(d && !validateFullName(d.fullName) && normalizeMobile(d.mobile) === d.mobile);
+          st.ready = true;
+          await purgeInaccessible();
+          if (first) {
+            first = false;
+            if (st.profileComplete) {
+              snap.ref.update({ lastLoginAt: firebase.firestore.FieldValue.serverTimestamp() }).catch(() => {});  // best effort
+              await loadMyRequests();
+            }
+            resolve(); resolveReady();
+          }
+          emit();
+        },
+        (err) => {
+          console.error("access listener error", err);
+          st.ready = true; st.status = null; st.profileComplete = false;
+          if (first) { first = false; resolve(); resolveReady(); }
+          emit();
+        }
+      );
+    });
+  }
+
+  function stop() { if (unsub) { unsub(); unsub = null; } st = blank(); newReady(); }
+
+  // Saves name + mobile. Creates the profile (new Google user) or completes it (migrated user).
+  // Throws an Error with a user-readable message on bad input or a server refusal.
+  async function completeProfile(rawName, rawMobile) {
+    const nameError = validateFullName(rawName);
+    if (nameError) throw new Error(nameError);
+    const mobile = normalizeMobile(rawMobile);
+    if (!mobile) throw new Error("Enter a valid 10-digit mobile number (it starts with 6, 7, 8 or 9).");
+    const fullName = cleanFullName(rawName);
+
+    const user = firebase.auth().currentUser;
+    const ref = fdb().collection("users").doc(user.uid);
+    const FV = firebase.firestore.FieldValue;
+    try {
+      const snap = await ref.get();
+      if (snap.exists) await ref.update({ fullName, mobile });
+      else await ref.set({
+        email: user.email, emailLower: user.email.toLowerCase(), fullName, mobile,
+        status: "pending", grantedChapters: [], createdAt: FV.serverTimestamp(), lastLoginAt: FV.serverTimestamp(),
+      });
+    } catch (e) {
+      if (e.code === "permission-denied") throw new Error("Could not save your details. Please check them and try again.");
+      throw e;
+    }
+    user.updateProfile({ displayName: fullName }).catch(() => {});   // keeps Firebase Auth's name in step
+    // the live listener sees the new document and flips profileComplete to true
+  }
+
+  async function requestAccess(chapterId) {
+    const FV = firebase.firestore.FieldValue;
+    try {
+      await fdb().collection("access_requests").doc(`${st.uid}__${chapterId}`).set({
+        uid: st.uid, email: firebase.auth().currentUser.email, chapterId, status: "open", createdAt: FV.serverTimestamp(),
+      });
+      st.requests.add(chapterId); emit();
+      return "sent";
+    } catch (e) {
+      if (e.code === "permission-denied") { st.requests.add(chapterId); emit(); return "exists"; } // doc already exists -> update denied
+      throw e;
+    }
+  }
+
+  return {
+    init, stop, canAccess, needsProfile, completeProfile, requestAccess,
+    whenReady: () => readyPromise,
+    onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
+    state: () => st,
+    hasRequested: (id) => st.requests.has(id),
+  };
+})();

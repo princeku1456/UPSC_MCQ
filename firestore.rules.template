@@ -1,0 +1,159 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- identity helpers ----------
+    function signedIn()   { return request.auth != null; }
+    function emailOk()    { return signedIn() && request.auth.token.email_verified == true; }
+    function isAdmin()    { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    function userPath(uid){ return /databases/$(database)/documents/users/$(uid); }
+    function hasProfile() { return exists(userPath(request.auth.uid)); }
+    function profile()    { return get(userPath(request.auth.uid)).data; }
+
+    // contact details are mandatory: a profile without a valid name AND mobile counts as "no profile"
+    function validName(v)   { return v is string && v.size() >= 2 && v.size() <= 80 && v.matches('^[^\\s].*[^\\s]$'); }
+    function validMobile(v) { return v is string && v.matches('^\\+[1-9][0-9]{9,14}$'); }
+    function hasContact()   { return hasProfile() && 'fullName' in profile() && 'mobile' in profile(); }
+
+    // pending or verified, with contact details on file (suspended / incomplete profiles are NOT active)
+    function isActive()   { return emailOk() && hasContact() && profile().status in ['pending', 'verified']; }
+    function isVerified() { return isActive() && profile().status == 'verified'; }
+
+    // ---------- chapter access ----------
+    function openChapters() { return [ /*__OPEN_CHAPTERS__*/ ]; }
+
+    function canReadChapter(chapterId) {
+      return (isActive() && (
+                chapterId in openChapters()
+                || (isVerified() && chapterId in profile().grantedChapters)))
+             || isAdmin();
+    }
+
+    // ---------- users ----------
+    match /users/{uid} {
+      allow get:  if (emailOk() && request.auth.uid == uid) || isAdmin();
+      allow list: if isAdmin();
+
+      // CREATE: own profile only, as pending, no grants, and name + mobile REQUIRED and valid.
+      // Needs only signedIn() (not emailOk) so registration can save the details before the email
+      // is verified. An unverified account still reads nothing, because isActive() needs emailOk().
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['email','emailLower','fullName','mobile','status','grantedChapters','createdAt','lastLoginAt'])
+        && request.resource.data.keys().hasAll(['email','emailLower','fullName','mobile','status','grantedChapters','createdAt','lastLoginAt'])
+        && validName(request.resource.data.fullName)
+        && validMobile(request.resource.data.mobile)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.grantedChapters.size() == 0
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.emailLower == request.auth.token.email.lower()
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lastLoginAt == request.time;
+
+      allow update:
+        // (a) the user may only touch their own lastLoginAt
+        if (emailOk() && request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLoginAt'])
+            && request.resource.data.lastLoginAt == request.time)
+        // (b) the user may COMPLETE a missing name/mobile (migrated users, failed registration save),
+        //     and may not change them once both exist
+        || (emailOk() && request.auth.uid == uid
+            && !('fullName' in resource.data && 'mobile' in resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName','mobile'])
+            && request.resource.data.keys().hasAll(['fullName','mobile'])
+            && validName(request.resource.data.fullName)
+            && validMobile(request.resource.data.mobile))
+        // (c) admin: status, grants, bookkeeping fields, and corrections to name/mobile; nothing else
+        || (isAdmin()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status','grantedChapters','verifiedBy','verifiedAt','accessUpdatedBy','accessUpdatedAt','fullName','mobile'])
+            && request.resource.data.status in ['pending','verified','suspended']
+            && request.resource.data.grantedChapters is list
+            && request.resource.data.grantedChapters.size() <= 1000
+            && (!('fullName' in request.resource.data) || validName(request.resource.data.fullName))
+            && (!('mobile' in request.resource.data) || validMobile(request.resource.data.mobile)));
+
+      allow delete: if false;   // prevents delete-and-recreate tricks; remove users from the console
+    }
+
+    // ---------- admins ----------
+    match /admins/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    // ---------- the protected content ----------
+    match /quizzes/{chapterId} {
+      allow get: if canReadChapter(chapterId);
+      allow list: if isAdmin();      // nobody can enumerate/scrape the collection
+      allow write: if false;         // uploads use the Admin SDK (bypasses rules)
+    }
+
+    // manifest (subject/chapter names + counts, no questions) and practice content
+    match /quiz_metadata/{doc} {
+      allow read:  if isActive() || isAdmin();
+      allow write: if false;
+    }
+    match /practice_mcqs/{doc} {
+      allow read:  if isActive() || isAdmin();
+      allow write: if false;
+    }
+
+    // Gemini key: verified users only (see residual risk R5)
+    match /app_config/{doc} {
+      allow read:  if isVerified() || isAdmin();
+      allow write: if false;
+    }
+
+    // ---------- user data ----------
+    match /results/{id} {
+      allow create: if isActive()
+        && request.resource.data.userId == request.auth.uid
+        && (request.resource.data.chapterId.matches('(revision|retry)_.*')   // synthetic ids made by Revision / Retry tests
+            || canReadChapter(request.resource.data.chapterId));
+      allow get, list: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+    match /practiceResult/{id} {
+      allow create: if isActive() && request.resource.data.userId == request.auth.uid;
+      allow get, list: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+    match /chapter_stats/{chapterId} {
+      allow read: if isActive() || isAdmin();
+      allow create, update: if isAdmin() || (isActive() && canReadChapter(chapterId));
+      allow delete: if isAdmin();
+    }
+    match /bookmarks/{id} {
+      // No chapter check on purpose: auto-bookmarks from Revision / Retry / Practice tests carry synthetic ids
+      // (revision_123, retry_123, ...), and a chapter check would make the whole batch fail.
+      allow create: if isActive() && request.resource.data.userId == request.auth.uid;
+      allow get, list, delete: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow update: if false;
+    }
+    match /question_reports/{id} {
+      allow create: if isActive() && request.resource.data.userId == request.auth.uid;
+      allow read, update, delete: if isAdmin();
+    }
+
+    // ---------- access workflow ----------
+    match /access_requests/{reqId} {
+      allow create: if isActive()
+        && request.resource.data.keys().hasOnly(['uid','email','chapterId','status','createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time
+        && reqId == request.auth.uid + '__' + request.resource.data.chapterId
+        && !(request.resource.data.chapterId in openChapters())
+        && exists(/databases/$(database)/documents/quizzes/$(request.resource.data.chapterId)); // real chapters only
+      allow get, list: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+    match /access_log/{id} {
+      allow create: if isAdmin();
+      allow read: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    // Everything not matched above is denied by default.
+  }
+}

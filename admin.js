@@ -17,6 +17,8 @@ auth.onAuthStateChanged((user) => {
         if (doc.exists) {
           showDashboard();
           await loadSubjects();
+          AdminUsers.init();
+          ChapterAccess.init();
         } else {
           toastr.error("Access denied: this account is not an admin.");
           auth.signOut();
@@ -40,17 +42,17 @@ function showDashboard() {
 }
 
 /**
- * Fetches all unique user emails to populate the search datalist
+ * Fetches user emails from the users collection to populate the search datalist.
  */
 async function loadAllUserEmails() {
   try {
-    const snapshot = await db.collection("results").get();
+    const snapshot = await db.collection("users").orderBy("emailLower").get();
     const emails = new Set();
 
     snapshot.forEach(doc => {
       const data = doc.data();
-      if (data.userEmail && data.userEmail !== "guest") {
-        emails.add(data.userEmail.toLowerCase());
+      if (data.email && data.email !== "guest") {
+        emails.add(data.email.toLowerCase());
       }
     });
 
@@ -169,7 +171,7 @@ function loadChapters() {
   sortedChapters.forEach((chapId) => {
     const opt = document.createElement("option");
     // ID generation logic matching quiz.js
-    opt.value = sub.replace(/\s+/g, "_") + "_" + chapId;
+    opt.value = chapterIdOf(sub, chapId);
     opt.textContent = chapId;
     fragment.appendChild(opt);
   });

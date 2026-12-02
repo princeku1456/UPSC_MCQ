@@ -176,7 +176,7 @@ const DataManager = {
      * @param {number} ttl - Time to live in ms (default 24h)
      * @param {boolean} forceRefresh - Ignore cache
      */
-    async fetchWithCache(key, fetcher, ttl = 86400000, forceRefresh = false) {
+    async fetchWithCache(key, fetcher, ttl = 86400000, forceRefresh = false, rethrowDenied = false) {
         if (!forceRefresh) {
             const cachedEntry = await IDB.get(key);
             if (cachedEntry) {
@@ -207,6 +207,7 @@ const DataManager = {
                 console.log(`[PRACTICE DEBUG] Fetcher returned null/undefined for "${key}" — NOT caching.`);
             }
         } catch (error) {
+            if (rethrowDenied && error && error.code === "permission-denied") throw error;   // NEW
             console.error(`[PRACTICE DEBUG] Error fetching data for "${key}":`, error);
         }
         return null;
@@ -307,19 +308,29 @@ const DataManager = {
      * Fetches questions for a specific chapter
      */
     async fetchQuizQuestions(chapterId) {
+        // Guard is skipped on admin.html (AccessManager is not loaded there; rules still apply).
+        if (typeof AccessManager !== "undefined") {
+            await AccessManager.whenReady();
+            if (!AccessManager.canAccess(chapterId)) throw new AccessDeniedError(chapterId);
+        }
         if (this.cache.quizzes[chapterId]) {
             return this.cache.quizzes[chapterId];
         }
 
-        const data = await this.fetchWithCache(
-            `quiz_questions_${chapterId}`,
-            async () => {
-                const doc = await getDb().collection("quizzes").doc(chapterId).get();
-                return doc.exists ? doc.data().questions : null;
-            },
-            86400000 // 24 hours
-        );
-
+        let data;
+        try {
+            data = await this.fetchWithCache(
+                `quiz_questions_${chapterId}`,
+                async () => {
+                    const doc = await getDb().collection("quizzes").doc(chapterId).get();
+                    return doc.exists ? doc.data().questions : null;
+                },
+                86400000, false, /* rethrowDenied */ true
+            );
+        } catch (e) {
+            if (e && e.code === "permission-denied") throw new AccessDeniedError(chapterId);
+            throw e;
+        }
         if (data) {
             this.cache.quizzes[chapterId] = data;
         }

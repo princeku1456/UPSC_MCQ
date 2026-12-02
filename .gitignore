@@ -8,3 +8,4 @@ MCQ_Data/
 practice_Data/
 verifyOldUser.js
 uploadToFirestore.js
+firestore-debug.log

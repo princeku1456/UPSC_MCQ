@@ -35,6 +35,7 @@ let quizSubmitted = false;
 let isReviewMode = false;
 let reviewSource = null;
 let isRegistering = false;
+let registrationInProgress = false;      // stops onAuthStateChanged from signing a fresh unverified user out mid-registration
 let isPracticeMode = false; // Isse global banayein hain taaki practice.js mein bhi access ho sake
 let currentDashboardMode = 'quiz'; // 'quiz' or 'practice'
 
@@ -126,9 +127,10 @@ function toggleTheme() {
 
 auth.onAuthStateChanged((user) => {
   if (user) {
+    if (registrationInProgress) return;                  // NEW: the register handler is still saving the profile
     user
       .reload()
-      .then(() => {
+      .then(async () => {
         const freshUser = auth.currentUser;
         if (freshUser && !freshUser.emailVerified) {
           currentUser = null;
@@ -138,10 +140,17 @@ auth.onAuthStateChanged((user) => {
           hideGlobalLoader();
           return;
         }
+
+        await freshUser.getIdToken(true);                  // NEW: pick up email_verified=true
         currentUser = freshUser;
+        await AccessManager.init(freshUser);               // NEW: live access listener
+        if (AccessManager.needsProfile()) {                // NEW: no name/mobile yet
+          hideGlobalLoader();
+          await ProfileGate.show(freshUser);               // blocks until saved
+        }
         updateUIForLogin();
         showDashboard();
-        performMorningSync();
+        performMorningSync();                              // after the gate: the manifest read needs a complete profile
         hideGlobalLoader();
       })
       .catch((err) => {
@@ -150,6 +159,7 @@ auth.onAuthStateChanged((user) => {
         hideGlobalLoader();
       });
   } else {
+    AccessManager.stop();                                  // NEW
     currentUser = null;
     userHistory = [];
     dashboardDataLoaded = false;
@@ -169,6 +179,51 @@ function signInWithGoogle() {
       console.error("Google Auth Error:", error);
       handleAuthError(error);
     });
+}
+
+const ProfileGate = (() => {
+  // Resolves only after the details are saved. Signing out reloads the page instead.
+  function show(user) {
+    return new Promise((resolve) => {
+      const $ = (id) => document.getElementById(id);
+      const modal = bootstrap.Modal.getOrCreateInstance($("profileModal"));
+      $("profile-fullname").value = user.displayName || "";     // Google name pre-filled, editable
+      $("profile-mobile").value = "";
+      $("profile-error").textContent = "";
+
+      $("profile-form").onsubmit = async (e) => {
+        e.preventDefault();
+        $("profile-error").textContent = "";
+        $("profile-save-btn").disabled = true;
+        try {
+          await AccessManager.completeProfile($("profile-fullname").value, $("profile-mobile").value);
+          modal.hide();
+          resolve(true);
+        } catch (err) {
+          $("profile-error").textContent = err.message;
+          $("profile-save-btn").disabled = false;
+        }
+      };
+      $("profile-signout-btn").onclick = () => { modal.hide(); logoutUser(); };
+      modal.show();
+    });
+  }
+  return { show };
+})();
+
+AccessManager.onChange((s) => {
+  renderAccessBanner(s);
+  if (s.status === "suspended") { toastr.error("Your account has been suspended. Contact the admin."); logoutUser(); }
+});
+
+function renderAccessBanner(s) {
+  const el = document.getElementById("access-banner");
+  if (!el || !ACCESS_ENFORCEMENT) return;
+  if (s.isAdmin || s.status === "verified") { el.classList.add("d-none"); return; }
+  el.classList.remove("d-none");
+  el.textContent = s.status === "pending"
+    ? "Your account is waiting for admin approval. You can take the open chapters now; other chapters unlock after approval."
+    : "We could not load your access. Please refresh the page.";
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -234,6 +289,8 @@ function setAuthMode(mode) {
 
   clearInlineError();
   updatePasswordHint(document.getElementById("auth-password")?.value || "");
+
+  document.querySelectorAll(".register-only").forEach((el) => el.classList.toggle("d-none", mode !== "register"));
 }
 
 function showInlineError(message) {
@@ -306,18 +363,35 @@ document.getElementById("auth-form").addEventListener("submit", (e) => {
   }
 
   if (isRegistering) {
-    auth
-      .createUserWithEmailAndPassword(email, pass)
-      .then((userCredential) => {
-        userCredential.user.sendEmailVerification();
-        toastr.success(
-          "Account created! Please verify your email (check spam folder), then login."
-        );
+    const nameError = validateFullName(document.getElementById("auth-fullname").value);
+    if (nameError) { showInlineError(nameError); return; }
+    const mobile = normalizeMobile(document.getElementById("auth-mobile").value);
+    if (!mobile) { showInlineError("Enter a valid 10-digit mobile number (it starts with 6, 7, 8 or 9)."); return; }
+    const fullName = cleanFullName(document.getElementById("auth-fullname").value);
+
+    registrationInProgress = true;
+    auth.createUserWithEmailAndPassword(email, pass)
+      .then(async (cred) => {
+        const u = cred.user;
+        const FV = firebase.firestore.FieldValue;
+        try {
+          await u.updateProfile({ displayName: fullName });
+          await firebase.firestore().collection("users").doc(u.uid).set({
+            email: u.email, emailLower: u.email.toLowerCase(), fullName, mobile,
+            status: "pending", grantedChapters: [], createdAt: FV.serverTimestamp(), lastLoginAt: FV.serverTimestamp(),
+          });
+        } catch (e) {
+          // Not fatal: the profile popup asks again at first login (7.3), and the rules deny access until it is saved.
+          console.warn("Profile save deferred to first login", e);
+        }
+        await u.sendEmailVerification();
+        toastr.success("Account created! Please verify your email (check spam folder), then login.");
         document.getElementById("auth-password").value = "";
         setAuthMode("login");
-        auth.signOut();
+        await auth.signOut();
       })
-      .catch((err) => handleAuthError(err));
+      .catch((err) => handleAuthError(err))
+      .finally(() => { registrationInProgress = false; });
   } else {
     auth
       .signInWithEmailAndPassword(email, pass)
@@ -361,10 +435,10 @@ function handleAuthError(error) {
   toastr.error(msg);
 }
 
-function logoutUser() {
-  auth.signOut().then(() => {
-    toastr.info("Logged out");
-  });
+async function logoutUser() {
+  await auth.signOut();
+  try { await firebase.firestore().terminate(); await firebase.firestore().clearPersistence(); } catch (e) { console.warn(e); }
+  location.reload();
 }
 
 function updateUIForLogin() {

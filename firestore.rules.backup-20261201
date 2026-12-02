@@ -1,0 +1,83 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Helpers ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // ---------- Admin flags ----------
+    match /admins/{userId} {
+      allow read: if isSignedIn() && request.auth.uid == userId;
+      allow write: if false;
+    }
+
+    // ---------- Users (and attempts) ----------
+    match /users/{userId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+
+      match /attempts/{attemptId} {
+        allow read, write: if isSignedIn() && request.auth.uid == userId;
+      }
+    }
+
+    // ---------- Chapter-level stats ----------
+    match /chapter_stats/{docId} {
+      allow read, write: if isVerified();
+      allow delete: if isAdmin();
+    }
+
+    // ---------- Test results ----------
+    match /results/{docId} {
+      allow create: if isVerified() && request.resource.data.userId == request.auth.uid;
+      allow read: if isVerified() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow delete: if isAdmin() && isVerified();
+    }
+
+    // ---------- Practice results (single merged block — no duplicate path) ----------
+    match /practiceResult/{docId} {
+      allow create: if isVerified() && request.resource.data.userId == request.auth.uid;
+      allow read: if isVerified() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow update: if isVerified() && resource.data.userId == request.auth.uid;
+      allow delete: if isAdmin() && isVerified();
+    }
+
+    // ---------- Question banks ----------
+    match /quizzes/{quizId} {
+      allow read: if isVerified();
+      allow write: if isAdmin();
+    }
+    match /practice_mcqs/{quizId} {
+      allow read: if isVerified();
+      allow write: if isAdmin();
+    }
+
+    // ---------- Tests ----------
+    match /tests/{testId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // ---------- App metadata / config ----------
+    match /quiz_metadata/{docId} {
+      allow read: if isVerified();
+      allow write: if isAdmin();
+    }
+    match /app_config/{docId} {
+      allow read: if isVerified();
+      allow write: if isAdmin();
+    }
+    match /bookmarks/{docId} {
+      allow create: if isVerified() && request.resource.data.userId == request.auth.uid;
+      allow read: if isVerified() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow delete: if isVerified() && request.resource.data.userId == request.auth.uid;
+    }
+  }
+}
