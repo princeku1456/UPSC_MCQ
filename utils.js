@@ -6,6 +6,27 @@
 // Ensure Firebase is ready
 const getDb = () => firebase.firestore();
 
+/* Ensure toastr notifications are announced to screen readers. */
+(function ensureToastA11y() {
+  function tag(container) {
+    if (container && !container.getAttribute("aria-live")) {
+      container.setAttribute("aria-live", "polite");
+      container.setAttribute("role", "region");
+    }
+  }
+  function watch() {
+    const existing = document.getElementById("toast-container");
+    if (existing) { tag(existing); return; }
+    const observer = new MutationObserver(() => {
+      const el = document.getElementById("toast-container");
+      if (el) { tag(el); observer.disconnect(); }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watch);
+  else watch();
+})();
+
 /* =========================================
    MARKING SCHEME (single source of truth)
    ========================================= */
@@ -50,6 +71,63 @@ function trackEvent(eventName, details) {
     } catch (e) {
         // analytics must never break the app
     }
+}
+
+/**
+ * Reusable Bootstrap confirm modal (replaces the native confirm()).
+ * Returns a Promise that resolves true when confirmed, false when cancelled/dismissed.
+ */
+function confirmDialog({ title = "Are you sure?", message = "", confirmLabel = "Confirm", danger = false } = {}) {
+    return new Promise((resolve) => {
+        let modal = document.getElementById("confirm-dialog");
+        if (!modal) {
+            modal = document.createElement("div");
+            modal.className = "modal fade";
+            modal.id = "confirm-dialog";
+            modal.tabIndex = -1;
+            modal.setAttribute("aria-hidden", "true");
+            modal.setAttribute("role", "dialog");
+            modal.innerHTML = `
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content border-0 shadow rounded-4">
+                        <div class="modal-header border-0">
+                            <h5 class="modal-title fw-bold" id="confirm-dialog-title"></h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body" id="confirm-dialog-message"></div>
+                        <div class="modal-footer border-0">
+                            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                            <button type="button" class="btn btn-primary" id="confirm-dialog-ok"></button>
+                        </div>
+                    </div>
+                </div>`;
+            document.body.appendChild(modal);
+        }
+
+        const titleEl = modal.querySelector("#confirm-dialog-title");
+        const messageEl = modal.querySelector("#confirm-dialog-message");
+        const okBtn = modal.querySelector("#confirm-dialog-ok");
+
+        titleEl.textContent = title;
+        messageEl.textContent = message;
+        okBtn.textContent = confirmLabel;
+        okBtn.className = "btn " + (danger ? "btn-danger" : "btn-primary");
+
+        const instance = bootstrap.Modal.getOrCreateInstance(modal);
+        let done = false;
+        const finish = (value) => {
+            if (done) return;
+            done = true;
+            okBtn.onclick = null;
+            modal.removeEventListener("hidden.bs.modal", onHidden);
+            instance.hide();
+            resolve(value);
+        };
+        const onHidden = () => finish(false);
+        okBtn.onclick = () => finish(true);
+        modal.addEventListener("hidden.bs.modal", onHidden);
+        instance.show();
+    });
 }
 
 /* =========================================
@@ -165,7 +243,6 @@ const DataManager = {
         practiceManifest: null,
         quizzes: {},     // Cache for specific quiz/chapter data
         practice: {},
-        geminiKey: null,     // Cache for practice questions
         globalStats: {} // NEW: In-memory cache for global stats
     },
 
@@ -257,24 +334,6 @@ const DataManager = {
             this.cache.quizManifest = data;
             // Maintain backward compatibility
             window.allQuizData = data;
-        }
-        return data;
-    },
-
-    async fetchGeminiKey() {
-        if (this.cache.geminiKey) return this.cache.geminiKey;
-        
-        const data = await this.fetchWithCache(
-            "gemini_api_key",
-            async () => {
-                const doc = await getDb().collection("app_config").doc("keys").get();
-                return doc.exists ? doc.data().gemini_api_key : null;
-            },
-            86400000 // 24 hours
-        );
-
-        if (data) {
-            this.cache.geminiKey = data;
         }
         return data;
     },

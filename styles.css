@@ -1617,3 +1617,39 @@ body {
     flex-wrap: wrap;
     gap: 0.25rem;
 }
+
+/* ============================
+   STEP 6: MOBILE-FIRST REFINEMENTS
+   ============================ */
+.option { min-height: 48px; }
+.surety-opt { min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.nav-grid .nav-item { min-width: 44px; min-height: 44px; }
+.mode-toggle-btn { min-height: 44px; }
+
+/* Stronger focus ring for interactive custom controls */
+.option:focus-within,
+.nav-item:focus-visible,
+.surety-opt:focus-visible,
+.mode-toggle-btn:focus-visible {
+    outline: 3px solid var(--secondary-color);
+    outline-offset: 2px;
+}
+
+@media (max-width: 767.98px) {
+    .quiz-box { padding: 1rem; border-radius: 10px; }
+    .quiz-action-row .btn { flex: 1 1 auto; min-height: 48px; font-size: 0.85rem; }
+    .option { padding: 0.8rem 1rem 0.8rem 3rem; }
+    .surety-matrix { gap: 2px; }
+    .surety-word { font-size: 0.58rem; }
+}
+
+@media (max-width: 575.98px) {
+    .quiz-box { padding: 0.75rem; }
+    .timer-value { font-size: 2.5rem; }
+    .question { font-size: 1.05rem; }
+    .quiz-action-row { gap: 0.5rem; }
+    .quiz-action-row .btn { padding-left: 0.5rem; padding-right: 0.5rem; }
+    .option { min-height: 52px; }
+    .nav-grid { grid-template-columns: repeat(4, 1fr); }
+    .nav-grid .nav-item { min-width: 48px; min-height: 48px; }
+}

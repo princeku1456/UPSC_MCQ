@@ -9,13 +9,28 @@ const AccessManager = (() => {
   const blank = () => ({
     uid: null, ready: false, isAdmin: false, status: null,
     profile: null, profileComplete: false,
-    granted: new Set(), requests: new Set(),
+    granted: new Set(), grantedSubjects: new Set(), requests: new Set(), subjectRequests: new Set(),
   });
   let st = blank(), unsub = null, resolveReady, readyPromise;
   const listeners = new Set();
   const newReady = () => { readyPromise = new Promise((r) => (resolveReady = r)); };
   newReady();
   const emit = () => listeners.forEach((fn) => { try { fn(st); } catch (e) { console.error(e); } });
+
+  // chapterId -> subject, built lazily from the manifest (allQuizData / DataManager.cache.quizManifest).
+  let subjectMap = null, subjectMapSrc = null;
+  function subjectOf(chapterId) {
+    const manifest = (typeof allQuizData !== "undefined" && allQuizData) || (DataManager && DataManager.cache && DataManager.cache.quizManifest);
+    if (!manifest) return null;
+    if (subjectMapSrc !== manifest) {
+      subjectMap = {};
+      for (const [subject, chapters] of Object.entries(manifest)) {
+        for (const key of Object.keys(chapters)) subjectMap[chapterIdOf(subject, key)] = subject;
+      }
+      subjectMapSrc = manifest;
+    }
+    return subjectMap[chapterId] || null;
+  }
 
   function canAccess(chapterId) {
     if (!ACCESS_ENFORCEMENT) return true;
@@ -24,7 +39,10 @@ const AccessManager = (() => {
     if (!st.profileComplete) return false;                       // no name/mobile on file = no access
     if (!st.status || st.status === "suspended") return false;
     if (OPEN_CHAPTER_SET.has(chapterId)) return true;
-    return st.status === "verified" && st.granted.has(chapterId);
+    if (st.status !== "verified") return false;
+    if (st.granted.has(chapterId)) return true;
+    const subject = subjectOf(chapterId);
+    return !!subject && st.grantedSubjects.has(subject);
   }
 
   // true while the user must fill in the name/mobile form (Google first login, migrated users)
@@ -54,7 +72,13 @@ const AccessManager = (() => {
   async function loadMyRequests() {
     try {
       const q = await fdb().collection("access_requests").where("uid", "==", st.uid).get();
-      st.requests = new Set(q.docs.map((d) => d.data().chapterId));
+      st.requests = new Set();
+      st.subjectRequests = new Set();
+      q.docs.forEach((d) => {
+        const r = d.data();
+        if (r.chapterId) st.requests.add(r.chapterId);
+        if (r.subject) st.subjectRequests.add(r.subject);
+      });
     } catch (e) { console.warn("requests load failed", e); }
   }
 
@@ -74,6 +98,7 @@ const AccessManager = (() => {
           st.profile = d;
           st.status = d ? d.status : null;
           st.granted = new Set((d && d.grantedChapters) || []);
+          st.grantedSubjects = new Set((d && d.grantedSubjects) || []);
           st.profileComplete = !!(d && !validateFullName(d.fullName) && normalizeMobile(d.mobile) === d.mobile);
           st.ready = true;
           await purgeInaccessible();
@@ -113,10 +138,10 @@ const AccessManager = (() => {
     const FV = firebase.firestore.FieldValue;
     try {
       const snap = await ref.get();
-      if (snap.exists) await ref.update({ fullName, mobile });
+      if (snap.exists) await ref.update({ fullName, nameLower: fullName.toLowerCase(), mobile });
       else await ref.set({
-        email: user.email, emailLower: user.email.toLowerCase(), fullName, mobile,
-        status: "pending", grantedChapters: [], createdAt: FV.serverTimestamp(), lastLoginAt: FV.serverTimestamp(),
+        email: user.email, emailLower: user.email.toLowerCase(), fullName, nameLower: fullName.toLowerCase(), mobile,
+        status: "pending", grantedChapters: [], grantedSubjects: [], createdAt: FV.serverTimestamp(), lastLoginAt: FV.serverTimestamp(),
       });
     } catch (e) {
       if (e.code === "permission-denied") throw new Error("Could not save your details. Please check them and try again.");
@@ -140,11 +165,26 @@ const AccessManager = (() => {
     }
   }
 
+  async function requestSubjectAccess(subjectKey) {
+    const FV = firebase.firestore.FieldValue;
+    try {
+      await fdb().collection("access_requests").doc(`${st.uid}__subject_${subjectKey}`).set({
+        uid: st.uid, email: firebase.auth().currentUser.email, subject: subjectKey, status: "open", createdAt: FV.serverTimestamp(),
+      });
+      st.subjectRequests.add(subjectKey); emit();
+      return "sent";
+    } catch (e) {
+      if (e.code === "permission-denied") { st.subjectRequests.add(subjectKey); emit(); return "exists"; }
+      throw e;
+    }
+  }
+
   return {
-    init, stop, canAccess, needsProfile, completeProfile, requestAccess,
+    init, stop, canAccess, needsProfile, completeProfile, requestAccess, requestSubjectAccess,
     whenReady: () => readyPromise,
     onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     state: () => st,
     hasRequested: (id) => st.requests.has(id),
+    hasRequestedSubject: (id) => st.subjectRequests.has(id),
   };
 })();

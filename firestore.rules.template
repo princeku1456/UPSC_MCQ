@@ -22,10 +22,23 @@ service cloud.firestore {
     // ---------- chapter access ----------
     function openChapters() { return [ /*__OPEN_CHAPTERS__*/ ]; }
 
+    // Reverse map chapterId -> subject, derived from quiz_metadata/quiz_manifest.
+    // Regenerate it after uploading content: npm run sync:subjects
+    function subjectOf(chapterId) {
+      return get(/databases/$(database)/documents/quiz_metadata/chapter_subjects).data.get(chapterId, '');
+    }
+
+    function subjectGranted(chapterId) {
+      return 'grantedSubjects' in profile()
+        && subjectOf(chapterId) in profile().grantedSubjects;
+    }
+
     function canReadChapter(chapterId) {
       return (isActive() && (
                 chapterId in openChapters()
-                || (isVerified() && chapterId in profile().grantedChapters)))
+                || (isVerified() && (
+                     chapterId in profile().grantedChapters
+                     || subjectGranted(chapterId)))))
              || isAdmin();
     }
 
@@ -38,12 +51,14 @@ service cloud.firestore {
       // Needs only signedIn() (not emailOk) so registration can save the details before the email
       // is verified. An unverified account still reads nothing, because isActive() needs emailOk().
       allow create: if signedIn() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['email','emailLower','fullName','mobile','status','grantedChapters','createdAt','lastLoginAt'])
-        && request.resource.data.keys().hasAll(['email','emailLower','fullName','mobile','status','grantedChapters','createdAt','lastLoginAt'])
+        && request.resource.data.keys().hasOnly(['email','emailLower','fullName','nameLower','mobile','status','grantedChapters','grantedSubjects','createdAt','lastLoginAt'])
+        && request.resource.data.keys().hasAll(['email','emailLower','fullName','nameLower','mobile','status','grantedChapters','grantedSubjects','createdAt','lastLoginAt'])
         && validName(request.resource.data.fullName)
         && validMobile(request.resource.data.mobile)
+        && request.resource.data.nameLower == request.resource.data.fullName.lower()
         && request.resource.data.status == 'pending'
         && request.resource.data.grantedChapters.size() == 0
+        && request.resource.data.grantedSubjects.size() == 0
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.emailLower == request.auth.token.email.lower()
         && request.resource.data.createdAt == request.time
@@ -58,18 +73,22 @@ service cloud.firestore {
         //     and may not change them once both exist
         || (emailOk() && request.auth.uid == uid
             && !('fullName' in resource.data && 'mobile' in resource.data)
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName','mobile'])
-            && request.resource.data.keys().hasAll(['fullName','mobile'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName','nameLower','mobile'])
+            && request.resource.data.keys().hasAll(['fullName','nameLower','mobile'])
             && validName(request.resource.data.fullName)
-            && validMobile(request.resource.data.mobile))
+            && validMobile(request.resource.data.mobile)
+            && request.resource.data.nameLower == request.resource.data.fullName.lower())
         // (c) admin: status, grants, bookkeeping fields, and corrections to name/mobile; nothing else
         || (isAdmin()
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['status','grantedChapters','verifiedBy','verifiedAt','accessUpdatedBy','accessUpdatedAt','fullName','mobile'])
+                 .hasOnly(['status','grantedChapters','grantedSubjects','verifiedBy','verifiedAt','accessUpdatedBy','accessUpdatedAt','fullName','nameLower','mobile'])
             && request.resource.data.status in ['pending','verified','suspended']
             && request.resource.data.grantedChapters is list
             && request.resource.data.grantedChapters.size() <= 1000
+            && request.resource.data.get('grantedSubjects', []) is list
+            && request.resource.data.get('grantedSubjects', []).size() <= 200
             && (!('fullName' in request.resource.data) || validName(request.resource.data.fullName))
+            && (!('fullName' in request.resource.data) || request.resource.data.nameLower == request.resource.data.fullName.lower())
             && (!('mobile' in request.resource.data) || validMobile(request.resource.data.mobile)));
 
       allow delete: if false;   // prevents delete-and-recreate tricks; remove users from the console
@@ -98,10 +117,10 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Gemini key: verified users only (see residual risk R5)
+    // app_config may hold secrets; nothing in it is client-readable.
+    // Secret-backed features read via a Cloud Function when reintroduced.
     match /app_config/{doc} {
-      allow read:  if isVerified() || isAdmin();
-      allow write: if false;
+      allow read, write: if false;
     }
 
     // ---------- user data ----------
@@ -137,14 +156,25 @@ service cloud.firestore {
 
     // ---------- access workflow ----------
     match /access_requests/{reqId} {
-      allow create: if isActive()
-        && request.resource.data.keys().hasOnly(['uid','email','chapterId','status','createdAt'])
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.status == 'open'
-        && request.resource.data.createdAt == request.time
-        && reqId == request.auth.uid + '__' + request.resource.data.chapterId
-        && !(request.resource.data.chapterId in openChapters())
-        && exists(/databases/$(database)/documents/quizzes/$(request.resource.data.chapterId)); // real chapters only
+      allow create: if isActive() && (
+        // (1) a single chapter request
+        (request.resource.data.keys().hasOnly(['uid','email','chapterId','status','createdAt'])
+         && request.resource.data.uid == request.auth.uid
+         && request.resource.data.status == 'open'
+         && request.resource.data.createdAt == request.time
+         && reqId == request.auth.uid + '__' + request.resource.data.chapterId
+         && !(request.resource.data.chapterId in openChapters())
+         && exists(/databases/$(database)/documents/quizzes/$(request.resource.data.chapterId)))
+        ||
+        // (2) a whole-subject request (one document, not one per chapter)
+        (request.resource.data.keys().hasOnly(['uid','email','subject','status','createdAt'])
+         && request.resource.data.uid == request.auth.uid
+         && request.resource.data.status == 'open'
+         && request.resource.data.createdAt == request.time
+         && reqId == request.auth.uid + '__subject_' + request.resource.data.subject
+         && request.resource.data.subject is string
+         && request.resource.data.subject.size() >= 1)
+      );
       allow get, list: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
       allow update, delete: if isAdmin();
     }

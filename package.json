@@ -6,6 +6,7 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "build:rules": "node scripts/build-rules.js",
+    "sync:subjects": "node scripts/sync-chapter-subjects.js --apply",
     "test:rules": "npm run build:rules && firebase emulators:exec --only firestore \"node --test tests/rules.test.js\"",
     "deploy:rules": "npm run test:rules && firebase deploy --only firestore:rules,firestore:indexes"
   },

@@ -320,6 +320,15 @@ function renderChapters(subjectKey) {
   const row = document.getElementById("chapters-row");
   const chapters = allQuizData[subjectKey];
 
+  // Pending users without any open chapter in this subject see a clear
+  // empty state instead of a wall of padlocks.
+  const st = AccessManager.state();
+  const accessibleCount = Object.keys(chapters).filter((cid) => AccessManager.canAccess(chapterIdOf(subjectKey, cid))).length;
+  if (st.status === "pending" && accessibleCount === 0) {
+    container.innerHTML = renderPendingAccessEmpty(subjectKey);
+    return;
+  }
+
   const sortedChapterIds = Object.keys(chapters).sort((a, b) => {
     return a.localeCompare(b, undefined, {
       numeric: true,
@@ -378,9 +387,15 @@ function renderChapters(subjectKey) {
     let actionHtml = "";
     if (locked) {
       const requested = AccessManager.hasRequested(fullChapterId);
-      actionHtml = requested
-        ? `<button class="btn btn-outline-secondary w-100" disabled><i class="bi bi-hourglass-split me-1"></i>Request sent</button>`
-        : `<button class="btn btn-outline-primary w-100 request-btn"><i class="bi bi-lock-fill me-1"></i>Request access</button>`;
+      const subjectRequested = AccessManager.hasRequestedSubject(subjectKey);
+      actionHtml = `
+        ${requested
+          ? `<button class="btn btn-outline-secondary w-100 mb-2" disabled><i class="bi bi-hourglass-split me-1"></i>Chapter request sent</button>`
+          : `<button class="btn btn-outline-primary w-100 mb-2 request-btn"><i class="bi bi-lock-fill me-1"></i>Request this chapter</button>`}
+        ${subjectRequested
+          ? `<button class="btn btn-outline-secondary w-100" disabled><i class="bi bi-hourglass-split me-1"></i>Subject request sent</button>`
+          : `<button class="btn btn-outline-primary w-100 request-subject-btn"><i class="bi bi-lock-fill me-1"></i>Request all of ${subjectKey}</button>`}
+      `;
       statusChip = '<span class="badge bg-dark"><i class="bi bi-lock-fill"></i> Locked</span>';
       scoreHtml = "";               // hide Review/Retake: review needs the questions
     } else if (hasTaken) {
@@ -426,12 +441,38 @@ function renderChapters(subjectKey) {
       try { await AccessManager.requestAccess(fullChapterId); toastr.success("Request sent to the admin."); renderChapters(subjectKey); }
       catch { e.target.disabled = false; toastr.error("Could not send the request."); }
     });
+    col.querySelector(".request-subject-btn")?.addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      try { await AccessManager.requestSubjectAccess(subjectKey); toastr.success("Subject request sent to the admin."); renderChapters(subjectKey); }
+      catch { e.target.disabled = false; toastr.error("Could not send the request."); }
+    });
 
     fragment.appendChild(col);
   });
 
   row.appendChild(fragment);
   filterChapters();
+}
+
+function renderPendingAccessEmpty(subjectKey) {
+  const contactHtml = SUPPORT.phone
+    ? `<a class="btn btn-sm btn-primary-custom mt-2" href="https://wa.me/${SUPPORT.phone.replace(/\D/g, "")}" target="_blank" rel="noopener"><i class="bi bi-whatsapp me-1"></i>Contact us on WhatsApp</a>`
+    : "";
+  return `
+    <div class="text-center py-5">
+      <div class="display-1 opacity-25 mb-3">⏳</div>
+      <h4 class="fw-bold section-title">Your access is being set up</h4>
+      <p class="text-muted">${SUPPORT.waitText}</p>
+      <ul class="list-unstyled text-start mx-auto mb-3" style="max-width: 280px;">
+        <li class="mb-2"><i class="bi bi-check-circle-fill text-success me-2"></i>Email verified</li>
+        <li class="mb-2"><i class="bi bi-check-circle-fill text-success me-2"></i>Details saved</li>
+        <li class="mb-2"><i class="bi bi-hourglass-split text-warning me-2"></i>Admin approval …</li>
+      </ul>
+      ${contactHtml}
+      <div class="mt-3">
+        <button class="btn btn-outline-secondary" onclick="renderSubjects()">← Back to subjects</button>
+      </div>
+    </div>`;
 }
 
 function setChapterFilter(mode) {
@@ -3185,6 +3226,10 @@ async function toggleBookmark() {
     toastr.warning("Sign in to save bookmarks.");
     return;
   }
+
+  // Refresh the in-memory cache before deciding whether to add or remove,
+  // so a bookmark saved earlier (or in another tab) is never duplicated.
+  await loadUserBookmarks();
 
   const existing = userBookmarks.find(
     (b) => b.chapterId === currentChapterId && b.text === q.text

@@ -38,50 +38,44 @@ function showLogin() {
 function showDashboard() {
   document.getElementById("admin-login-section").style.display = "none";
   document.getElementById("admin-dashboard-section").style.display = "block";
-  loadAllUserEmails();
+  setupUserSearch();
 }
 
 /**
- * Fetches user emails from the users collection to populate the search datalist.
+ * Search-as-you-type for the Analysis tab user picker. No full-collection read:
+ * digits query mobile, letters query email and name prefixes and merge results.
  */
-async function loadAllUserEmails() {
-  try {
-    const snapshot = await db.collection("users").orderBy("emailLower").get();
-    const emails = new Set();
+function setupUserSearch() {
+  const input = document.getElementById("user-search-email");
+  const list = document.getElementById("user-email-list");
+  if (!input) return;
 
-    snapshot.forEach(doc => {
-      const data = doc.data();
-      if (data.email && data.email !== "guest") {
-        emails.add(data.email.toLowerCase());
+  let timer;
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const term = input.value.trim().toLowerCase();
+      if (!term) { list.replaceChildren(); return; }
+      const emails = new Set();
+      try {
+        if (/^[+\d][\d\s\-+()]*$/.test(term)) {
+          const snap = await db.collection("users").where("mobile", "==", normalizeMobile(term) || "invalid").limit(20).get();
+          snap.forEach((d) => { const e = d.data().email; if (e) emails.add(e); });
+        } else {
+          const [emailSnap, nameSnap] = await Promise.all([
+            db.collection("users").orderBy("emailLower").startAt(term).endAt(term + "\uf8ff").limit(20).get(),
+            db.collection("users").orderBy("nameLower").startAt(term).endAt(term + "\uf8ff").limit(20).get(),
+          ]);
+          emailSnap.forEach((d) => { const e = d.data().email; if (e) emails.add(e); });
+          nameSnap.forEach((d) => { const e = d.data().email; if (e) emails.add(e); });
+        }
+        list.replaceChildren();
+        [...emails].sort().forEach((e) => { const o = document.createElement("option"); o.value = e; list.appendChild(o); });
+      } catch (error) {
+        console.error("User search error:", error);
       }
-    });
-
-    const select = document.getElementById("user-search-email");
-    if (!select) return;
-
-    // Keep the first default option
-    select.innerHTML = '<option value="" disabled selected>Select a User Email...</option>';
-    const sortedEmails = Array.from(emails).sort();
-
-    const fragment = document.createDocumentFragment();
-    sortedEmails.forEach(email => {
-      const option = document.createElement("option");
-      option.value = email;
-      option.textContent = email;
-      fragment.appendChild(option);
-    });
-
-    select.appendChild(fragment);
-
-    // Initialize Select2 after populating
-    $(select).select2({
-      theme: 'bootstrap-5',
-      placeholder: "Select a User Email...",
-      allowClear: true
-    });
-  } catch (error) {
-    console.error("Error loading user emails:", error);
-  }
+    }, 350);
+  });
 }
 
 function toggleAdminPassword() {

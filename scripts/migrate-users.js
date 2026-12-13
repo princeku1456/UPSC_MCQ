@@ -38,6 +38,7 @@ const APPLY = process.argv.includes("--apply");
         email: u.email, emailLower: u.email.toLowerCase(),   // fullName / mobile are left out on purpose: each user is asked at next login
         status: "verified",
         grantedChapters: [...(attempted.get(u.uid) || [])].sort(),
+        grantedSubjects: [],
         createdAt: now, lastLoginAt: now, verifiedBy: "migration", verifiedAt: now,
       });
       created++;
@@ -47,5 +48,19 @@ const APPLY = process.argv.includes("--apply");
   } while (pageToken);
   if (APPLY && n) await batch.commit();
 
-  console.log({ mode: APPLY ? "APPLIED" : "DRY RUN", created, skipped, unverified });
+  // 4. backfill nameLower for existing profiles that already have a name
+  let backfilled = 0;
+  let b2 = db.batch(), m = 0;
+  const usersSnap = await db.collection("users").get();
+  for (const d of usersSnap.docs) {
+    const data = d.data();
+    if (!data.nameLower && data.fullName) {
+      b2.update(d.ref, { nameLower: data.fullName.toLowerCase() });
+      backfilled++;
+      if (APPLY && ++m === 400) { await b2.commit(); b2 = db.batch(); m = 0; }
+    }
+  }
+  if (APPLY && m) await b2.commit();
+
+  console.log({ mode: APPLY ? "APPLIED" : "DRY RUN", created, skipped, unverified, backfilled });
 })();

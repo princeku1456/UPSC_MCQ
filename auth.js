@@ -219,11 +219,37 @@ AccessManager.onChange((s) => {
 function renderAccessBanner(s) {
   const el = document.getElementById("access-banner");
   if (!el || !ACCESS_ENFORCEMENT) return;
-  if (s.isAdmin || s.status === "verified") { el.classList.add("d-none"); return; }
+  if (s.isAdmin || s.status === "verified") { el.classList.add("d-none"); el.innerHTML = ""; return; }
+
   el.classList.remove("d-none");
-  el.textContent = s.status === "pending"
-    ? "Your account is waiting for admin approval. You can take the open chapters now; other chapters unlock after approval."
-    : "We could not load your access. Please refresh the page.";
+  const pending = s.status === "pending";
+
+  const ticks = [
+    { done: true, label: "Email verified" },
+    { done: !!s.profileComplete, label: "Details saved" },
+    { done: false, label: "Admin approval" },
+  ];
+  const tickHtml = ticks.map((t) => `
+    <li class="list-group-item d-flex align-items-center gap-2 border-0 px-0 py-1">
+      <i class="bi ${t.done ? "bi-check-circle-fill text-success" : "bi-hourglass-split text-warning"}"></i>
+      <span class="${t.done ? "" : "text-muted"}">${t.label}${t.done ? "" : " …"}</span>
+    </li>`).join("");
+
+  const contactHtml = SUPPORT.phone
+    ? `<a class="btn btn-sm btn-primary-custom mt-2" href="https://wa.me/${SUPPORT.phone.replace(/\D/g, "")}" target="_blank" rel="noopener"><i class="bi bi-whatsapp me-1"></i>Contact us on WhatsApp</a>`
+    : "";
+
+  el.innerHTML = `
+    <div class="container py-3">
+      <div class="card border-0 shadow-sm rounded-4 mx-auto" style="max-width: 560px;">
+        <div class="card-body p-4 text-center">
+          <h5 class="fw-bold text-primary mb-1">${pending ? "Your access is being set up" : "We could not load your access"}</h5>
+          <p class="text-muted small mb-3">${pending ? SUPPORT.waitText : "Please refresh the page and try again."}</p>
+          <ul class="list-group list-group-flush text-start mb-3">${tickHtml}</ul>
+          ${contactHtml}
+        </div>
+      </div>
+    </div>`;
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -377,8 +403,8 @@ document.getElementById("auth-form").addEventListener("submit", (e) => {
         try {
           await u.updateProfile({ displayName: fullName });
           await firebase.firestore().collection("users").doc(u.uid).set({
-            email: u.email, emailLower: u.email.toLowerCase(), fullName, mobile,
-            status: "pending", grantedChapters: [], createdAt: FV.serverTimestamp(), lastLoginAt: FV.serverTimestamp(),
+            email: u.email, emailLower: u.email.toLowerCase(), fullName, nameLower: fullName.toLowerCase(), mobile,
+            status: "pending", grantedChapters: [], grantedSubjects: [], createdAt: FV.serverTimestamp(), lastLoginAt: FV.serverTimestamp(),
           });
         } catch (e) {
           // Not fatal: the profile popup asks again at first login (7.3), and the rules deny access until it is saved.

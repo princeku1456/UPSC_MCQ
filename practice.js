@@ -579,8 +579,11 @@ function renderPracticeNav() {
   updatePracticeNavHighlights();
 }
 
-function submitPractice(forceSubmit = false) {
-  if (!forceSubmit && !confirm("Finish this practice session?")) return;
+async function submitPractice(forceSubmit = false) {
+  if (!forceSubmit) {
+    const ok = await confirmDialog({ title: "Finish practice?", message: "Finish this practice session?", confirmLabel: "Finish" });
+    if (!ok) return;
+  }
   
   if (currentQuizTimer) currentQuizTimer.stop();
   practiceSubmitted = true;
