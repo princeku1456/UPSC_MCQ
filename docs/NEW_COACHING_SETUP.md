@@ -46,21 +46,23 @@ The admin must have signed up (or exist) in Firebase Auth first.
 
 ## 5. Upload tests
 
-Upload the quiz content using the content-management screen in the admin panel
-(Step 4) or the local upload script in `/scripts`. The document shape must match
-what `quiz_metadata/quiz_manifest` and `quizzes/{chapterId}` expect.
+Upload the quiz content using the upload scripts in `Question_JSON/`:
 
-After every content upload (whenever subjects/chapters are added or renamed),
-regenerate the chapter → subject reverse map that the rules use for
-subject-level grants:
+- `uploadToFirbaseQuizData.js` — writes the subject/chapter manifest
+  (`quiz_metadata/quiz_manifest`) and, at the same time, the chapter → subject
+  reverse map (`quiz_metadata/chapter_subjects`) that subject-level grants rely on.
+- `uploadToFirestore.js` — writes the question documents to `quizzes/{chapterId}`.
+
+The reverse map is what lets a user granted a whole subject automatically access
+chapters added to that subject later. Because the manifest uploader writes it
+automatically, you do **not** need a separate step here.
+
+If you ever update `quiz_metadata/quiz_manifest` by hand (e.g. from the Firebase
+console), regenerate the reverse map afterwards:
 
 ```bash
 npm run sync:subjects
 ```
-
-This reads `quiz_metadata/quiz_manifest` and writes
-`quiz_metadata/chapter_subjects`. It is what lets a user granted a whole subject
-automatically access chapters added to that subject later.
 
 ## 6. Deploy hosting
 
