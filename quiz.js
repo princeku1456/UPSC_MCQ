@@ -1412,9 +1412,16 @@ async function renderReviewMode(resultData) {
 
         <div class="card mb-4 border-0 shadow-sm">
             <div class="card-body">
-                <h5 class="fw-bold card-title mb-3">📊 UPSC Prep Index</h5>
+                <button class="prep-index-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#prep-index-body" aria-expanded="false" aria-controls="prep-index-body">
+                    <span class="prep-index-title">📊 UPSC Prep Index</span>
+                    <span class="prep-index-toggle-hint">
+                        <i class="bi bi-chevron-up prep-index-chevron"></i>
+                        <span class="prep-index-toggle-label"></span>
+                    </span>
+                </button>
 
-                <div class="row g-3 text-center mb-4">
+                <div class="collapse" id="prep-index-body">
+                    <div class="row g-3 text-center mb-4">
                     <div class="col-6 col-md-3">
                         <div class="p-3 bg-white rounded shadow-sm border-start border-4 border-primary">
                             <h6 class="text-uppercase text-muted small fw-bold mb-1">Accuracy</h6>
@@ -1535,6 +1542,7 @@ async function renderReviewMode(resultData) {
                         <canvas id="confidenceChart"></canvas>
                     </div>
                     <p class="small text-muted mt-2 text-center">Correct attempts as a % of each confidence level.</p>
+                </div>
                 </div>
             </div>
         </div>
@@ -1994,8 +2002,8 @@ function renderReviewQuestions(filterType) {
                     <div class="mb-3">${optionsHtml}</div>
                     <div class="explanation mt-3 shadow-sm">
                         <strong>💡 Explanation:</strong>
-                        <div class="mt-1 small">${
-                          sanitizeHTML(question.explanation || "No explanation provided.")
+                        <div class="explanation-body mt-1 small">${
+                          TextFormatter.formatExplanation(question.explanation) || "No explanation provided."
                         }</div>
                     </div>
                     <div class="text-end mt-2">

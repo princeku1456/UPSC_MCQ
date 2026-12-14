@@ -936,6 +936,62 @@ const TextFormatter = {
 
         html += '</tbody></table></div>';
         return html;
+    },
+
+    /**
+     * Renders detailed, multi-line explanations (headings, bullets, line breaks)
+     * into readable HTML. Used by the performance review explanation section.
+     */
+    formatExplanation(text) {
+        if (!text) return "";
+        const lines = String(text).split(/\r?\n/);
+        const html = [];
+
+        for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line) {
+                html.push('<div class="explanation-gap"></div>');
+                continue;
+            }
+
+            if (this._isExplanationHeading(line)) {
+                html.push(`<div class="explanation-heading">${this.escapeHtml(line)}</div>`);
+                continue;
+            }
+
+            const bullet = line.match(/^([●○■▪◆•])\s*(.+)$/);
+            if (bullet) {
+                const level = this._bulletLevel(bullet[1]);
+                html.push(
+                    `<div class="explanation-bullet explanation-bullet-${level}">` +
+                    `<span class="explanation-bullet-mark">${this.escapeHtml(bullet[1])}</span>` +
+                    `<span class="explanation-bullet-text">${this.escapeHtml(bullet[2])}</span></div>`
+                );
+                continue;
+            }
+
+            html.push(`<div class="explanation-text">${this.escapeHtml(line)}</div>`);
+        }
+
+        return sanitizeHTML(html.join(""));
+    },
+
+    escapeHtml(str) {
+        return String(str)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+    },
+
+    _isExplanationHeading(line) {
+        return /^(KNOWLEDGE BOX|Points To Remember)$/i.test(line);
+    },
+
+    _bulletLevel(mark) {
+        const levels = { "●": 0, "•": 0, "○": 1, "◆": 1, "■": 2, "▪": 2 };
+        return levels[mark] ?? 0;
     }
 };
 

@@ -14,3 +14,4 @@
 - Prefers mutually-exclusive mode/setting selections to be rendered as toggle buttons (segmented toggle switch) that act like a switch, rather than radio-button groups. Confidence: 0.7
 - Dislikes navigation/UI controls (e.g., tab buttons) crammed together into a single tight space; prefers them spread out with clear spacing/gaps. Confidence: 0.7
 - Prefers the performance review page as a single-page layout rather than a tabbed (Summary/Leaderboard/Questions) layout; rejected the tabbed reform and asked for it to be reverted. Confidence: 0.7
+- Prefers interactive controls (e.g., collapse/expand toggles) to be clearly visible and obviously clickable — bordered, labeled, with hover affordance — rather than subtle text-link styling that blends into the page. Confidence: 0.7
