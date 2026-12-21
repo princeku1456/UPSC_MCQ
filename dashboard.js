@@ -442,13 +442,12 @@ async function updateConceptGapStat(results) {
     el.textContent = gapPercent + "%";
     
     // Dynamic color coding based on threshold
-    const container = el.parentElement;
     if (gapPercent > 15) {
-        container.classList.remove("border-info", "border-success");
-        container.classList.add("border-danger");
+        el.classList.remove("text-info", "text-success");
+        el.classList.add("text-danger");
     } else {
-        container.classList.remove("border-info", "border-danger");
-        container.classList.add("border-success");
+        el.classList.remove("text-info", "text-danger");
+        el.classList.add("text-success");
     }
 
   } catch (error) {
