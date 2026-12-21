@@ -36,6 +36,7 @@ function startPracticeSelection() {
   isPracticeMode = true;
   practiceSubmitted = false;
   hideAllSections();
+  if (typeof setActiveNav === "function") setActiveNav("nav-link-practice");
   document.getElementById("test-selection-section").style.display = "block";
   renderBreadcrumbs([
       { label: 'Home', onclick: 'showHome()' },
@@ -60,16 +61,14 @@ async function renderPracticeUI() {
   const subjects = (typeof allPracticeData !== "undefined" && allPracticeData) ? Object.keys(allPracticeData) : [];
 
   container.innerHTML = `
-        <button class="btn btn-primary-custom px-4 shadow mb-4" onclick="showDashboard()">← Back to Dashboard</button>
-        <div class="text-center mb-5">
-            <h2 class="fw-bold section-title text-primary">Practice MCQ</h2>
-            <div class="title-underline mx-auto" style="background: var(--secondary-color)"></div>
-            <p class="text-muted mt-3">Configure your custom practice session below.</p>
+        <div class="text-center mb-4">
+            <h3 class="fw-bold section-title text-primary mb-1">Practice MCQ</h3>
+            <p class="text-muted small mb-0">Configure your custom untimed/low-pressure practice drill below.</p>
         </div>
 
         <div class="row justify-content-center">
             <div class="col-md-8 col-lg-6">
-                <div class="card border-0 shadow-sm rounded-4 p-4">
+                <div class="dash-surface-card">
                     <div class="mb-3">
                         <label class="form-label fw-bold text-muted small">1. Select Subject</label>
                         <select id="practice-subject-select" class="form-select form-select-lg" onchange="updatePracticeTopics()">
@@ -110,8 +109,8 @@ async function renderPracticeUI() {
                         </select>
                     </div>
 
-                    <button class="btn btn-secondary-custom w-100 py-3 fw-bold fs-5 shadow-sm" onclick="handleGeneratePractice()">
-                         Generate Practice
+                    <button class="btn btn-primary-custom w-100 py-3 fw-bold shadow-sm" onclick="handleGeneratePractice()">
+                        <i class="bi bi-bullseye me-1"></i>Start Practice Session
                     </button>
                 </div>
             </div>
@@ -671,50 +670,41 @@ function submitPractice(forceSubmit = false) {
     });
   }
 
+  const clampedAcc = Math.max(0, Math.min(100, parseFloat(accuracy) || 0));
   document.getElementById("practice-result-summary").innerHTML = `
-        <div class="card border-0 shadow-sm rounded-4 p-4 text-center animate-fade-in mb-4">
-            <h4 class="fw-bold text-primary mb-3">Practice Result</h4>
-            <div class="row g-2 mb-3">
-                <div class="col-12 col-md-4">
-                    <div class="p-2 bg-primary text-white rounded shadow-sm">
-                        <small class="text-white-50 d-block text-uppercase fw-bold" style="font-size:0.7rem">Total Score</small>
-                        <h3 class="fw-bold m-0">${score.toFixed(
-                          2
-                        )} <span class="fs-6 text-white-50">/ ${totalPossibleMarks}</span></h3>
+        <div class="result-summary-card text-center animate-fade-in mb-4">
+            <div class="small text-uppercase fw-bold text-primary mb-2">
+              <i class="bi bi-bullseye text-info me-1"></i>Practice Complete
+            </div>
+            <div class="result-score-ring" style="--pct: ${clampedAcc}%;">
+              <div class="result-score-ring-inner">
+                <span class="fs-4 fw-bold text-primary">${clampedAcc}%</span>
+                <small class="text-muted" style="font-size: 0.72rem;">${score.toFixed(0)} / ${totalPossibleMarks}</small>
+              </div>
+            </div>
+            <div class="row g-2 mb-3 mt-1">
+                <div class="col-4">
+                    <div class="p-2 bg-light rounded-3 border">
+                        <small class="text-muted d-block">Correct</small>
+                        <strong class="fs-5 text-success">${correct}</strong>
                     </div>
                 </div>
-                <div class="col-6 col-md-4">
-                    <div class="p-2 bg-light rounded shadow-sm border-start border-4 border-success">
-                        <small class="text-muted d-block text-uppercase fw-bold" style="font-size:0.7rem">Accuracy</small>
-                        <h4 class="fw-bold m-0 text-success">${accuracy}%</h4>
+                <div class="col-4">
+                    <div class="p-2 bg-light rounded-3 border">
+                        <small class="text-muted d-block">Incorrect</small>
+                        <strong class="fs-5 text-danger">${incorrect}</strong>
                     </div>
                 </div>
-                <div class="col-6 col-md-4">
-                    <div class="p-2 bg-light rounded shadow-sm border-start border-4 border-danger">
-                        <small class="text-muted d-block text-uppercase fw-bold" style="font-size:0.7rem">Neg. Drain</small>
-                        <h4 class="fw-bold m-0 text-danger">${negativeDrain}%</h4>
+                <div class="col-4">
+                    <div class="p-2 bg-light rounded-3 border">
+                        <small class="text-muted d-block">Skipped</small>
+                        <strong class="fs-5 text-secondary">${unattempted}</strong>
                     </div>
                 </div>
             </div>
-            <div class="row g-2">
-                <div class="col-4">
-                    <div class="p-2 bg-light rounded">
-                        <small class="text-muted d-block">Correct</small>
-                        <span class="fw-bold text-success">${correct}</span>
-                    </div>
-                </div>
-                <div class="col-4">
-                    <div class="p-2 bg-light rounded">
-                        <small class="text-muted d-block">Incorrect</small>
-                        <span class="fw-bold text-danger">${incorrect}</span>
-                    </div>
-                </div>
-                <div class="col-4">
-                    <div class="p-2 bg-light rounded">
-                        <small class="text-muted d-block">Skipped</small>
-                        <span class="fw-bold text-secondary">${unattempted}</span>
-                    </div>
-                </div>
+            <div class="d-flex justify-content-center flex-wrap gap-2">
+              <span class="result-insight-chip"><i class="bi bi-check2-circle text-success"></i>Accuracy: ${accuracy}%</span>
+              <span class="result-insight-chip"><i class="bi bi-shield-check text-primary"></i>No negative marking</span>
             </div>
         </div>
     `;
