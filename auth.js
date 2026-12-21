@@ -373,7 +373,7 @@ function logoutUser() {
 function updateUIForLogin() {
   document.getElementById("user-profile").style.display = "block";
   const navMenu = document.getElementById("nav-menu");
-  if (navMenu) navMenu.style.display = "flex";
+  if (navMenu) navMenu.style.display = "block";
   const userName = currentUser.email ? currentUser.email.split("@")[0] : "User";
   document.getElementById("user-name-display").textContent = userName;
 }
@@ -385,7 +385,7 @@ function updateUIForLogout() {
 }
 
 function setActiveNav(navId) {
-  document.querySelectorAll("#nav-menu .nav-link").forEach((el) => {
+  document.querySelectorAll("#nav-menu .dropdown-item, #nav-menu .nav-link").forEach((el) => {
     el.classList.toggle("active", el.id === navId);
   });
 }
