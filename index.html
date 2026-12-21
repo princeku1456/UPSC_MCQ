@@ -51,10 +51,10 @@
     </div>
     <nav class="navbar navbar-expand-lg navbar-dark main-navbar sticky-top">
       <div class="container">
-        <a class="navbar-brand fw-bold" href="#" onclick="handleLogoClick()"
-          >✨ MCQ Practice</a
+        <a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="#" onclick="handleLogoClick()"
+          ><i class="bi bi-mortarboard-fill text-warning"></i><span>MCQ Practice</span></a
         >
-        <div class="d-flex align-items-center gap-2">
+        <div class="d-flex align-items-center gap-2 order-lg-2">
           <button
             class="btn btn-outline-light btn-sm rounded-circle d-flex align-items-center justify-content-center theme-toggle-btn"
             id="theme-toggle"
@@ -64,8 +64,33 @@
             aria-pressed="false"
             title="Toggle Theme"
           >
-            🌙
+            <i class="bi bi-moon-stars-fill"></i>
           </button>
+          <div id="user-profile" style="display: none" class="dropdown">
+            <button
+              class="btn btn-link text-white text-decoration-none dropdown-toggle fw-semibold d-flex align-items-center gap-1"
+              type="button"
+              data-bs-toggle="dropdown"
+            >
+              <i class="bi bi-person-circle"></i><span id="user-name-display" class="d-none d-sm-inline">User</span>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end shadow border-0 rounded-3">
+              <li>
+                <a class="dropdown-item" href="#" onclick="showDashboard()"
+                  ><i class="bi bi-speedometer2 me-2 text-primary"></i>Dashboard</a
+                >
+              </li>
+              <li><hr class="dropdown-divider" /></li>
+              <li>
+                <a
+                  class="dropdown-item text-danger"
+                  href="#"
+                  onclick="logoutUser()"
+                  ><i class="bi bi-box-arrow-right me-2"></i>Logout</a
+                >
+              </li>
+            </ul>
+          </div>
           <button
             class="navbar-toggler"
             type="button"
@@ -78,75 +103,69 @@
             <span class="navbar-toggler-icon"></span>
           </button>
         </div>
-        <div class="collapse navbar-collapse" id="mainNav">
-          <div class="ms-auto d-flex align-items-center gap-2 flex-wrap">
-            <!-- Navigation Menu Dropdown -->
-            <div class="dropdown" id="nav-menu" style="display: none">
-              <button
-                class="btn btn-link text-white text-decoration-none dropdown-toggle fw-semibold"
-                type="button"
-                id="nav-menu-btn"
-                data-bs-toggle="dropdown"
-                aria-expanded="false"
-              >
-                <i class="bi bi-grid-3x3-gap-fill me-1"></i>Menu
-              </button>
-              <ul
-                class="dropdown-menu dropdown-menu-end shadow border-0 rounded-3"
-                aria-labelledby="nav-menu-btn"
-                style="min-width: 200px"
-              >
-                <li>
-                  <a class="dropdown-item py-2 px-3 fw-semibold" href="#" onclick="showDashboard()">
-                    <i class="bi bi-speedometer2 me-2 text-primary"></i>Dashboard
-                  </a>
-                </li>
-                <li>
-                  <a class="dropdown-item py-2 px-3 fw-semibold" href="#" onclick="showTestSelection()">
-                    <i class="bi bi-rocket-takeoff me-2 text-success"></i>Take Test
-                  </a>
-                </li>
-                <li>
-                  <a class="dropdown-item py-2 px-3 fw-semibold" href="#" onclick="startPracticeSelection()">
-                    <i class="bi bi-bullseye me-2 text-info"></i>Practice
-                  </a>
-                </li>
-              </ul>
-            </div>
-            <div id="user-profile" style="display: none" class="dropdown">
-              <button
-                class="btn btn-link text-white text-decoration-none dropdown-toggle fw-bold"
-                type="button"
-                data-bs-toggle="dropdown"
-              >
-                <i class="bi bi-person-circle me-1"></i><span id="user-name-display">User</span>
-              </button>
-              <ul class="dropdown-menu dropdown-menu-end shadow">
-                <li>
-                  <a class="dropdown-item" href="#" onclick="showDashboard()"
-                    ><i class="bi bi-speedometer2 me-2 text-primary"></i>Dashboard</a
-                  >
-                </li>
-                <li><hr class="dropdown-divider" /></li>
-                <li>
-                  <a
-                    class="dropdown-item text-danger"
-                    href="#"
-                    onclick="logoutUser()"
-                    ><i class="bi bi-box-arrow-right me-2"></i>Logout</a
-                  >
-                </li>
-              </ul>
-            </div>
-          </div>
+        <div class="collapse navbar-collapse order-lg-1" id="mainNav">
+          <ul class="navbar-nav ms-lg-4 me-auto my-2 my-lg-0" id="nav-menu" style="display: none">
+            <li class="nav-item">
+              <a class="nav-link active" id="nav-link-dashboard" href="#" onclick="showDashboard()">
+                <i class="bi bi-speedometer2"></i><span>Dashboard</span>
+              </a>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link" id="nav-link-tests" href="#" onclick="showTestSelection()">
+                <i class="bi bi-journal-check"></i><span>Take Test</span>
+              </a>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link" id="nav-link-practice" href="#" onclick="startPracticeSelection()">
+                <i class="bi bi-bullseye"></i><span>Practice</span>
+              </a>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link" id="nav-link-bookmarks" href="#" onclick="showBookmarks()">
+                <i class="bi bi-bookmark-star"></i><span>Bookmarks</span>
+              </a>
+            </li>
+          </ul>
         </div>
       </div>
     </nav>
 
     <div id="breadcrumb-container" class="container mt-3" style="display: none;"></div>
-    <section id="hero-section" class="hero" style="margin-top: 100px">
+    <section id="hero-section" class="hero py-5">
       <div class="container">
-        <div class="row justify-content-center">
+        <div class="row justify-content-center align-items-center g-5">
+          <div class="col-lg-6 d-none d-lg-block">
+            <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-2 mb-3 fw-semibold">
+              <i class="bi bi-mortarboard-fill me-1"></i>UPSC Prelims Practice Portal
+            </span>
+            <h1 class="display-5 fw-bold mb-3">Turn Mock Tests Into Measurable Rank Gains</h1>
+            <p class="lead text-muted mb-4">
+              Diagnose negative-marking drain, track confidence calibration, and convert every mistake into a targeted revision drill.
+            </p>
+            <div class="d-flex flex-column gap-3">
+              <div class="d-flex align-items-start gap-3">
+                <div class="dash-action-icon icon-test"><i class="bi bi-bullseye"></i></div>
+                <div>
+                  <h6 class="fw-bold mb-0">Confidence Calibration</h6>
+                  <small class="text-muted">Spot 100%-sure misses and eliminate guesswork traps.</small>
+                </div>
+              </div>
+              <div class="d-flex align-items-start gap-3">
+                <div class="dash-action-icon icon-practice"><i class="bi bi-bookmark-star-fill"></i></div>
+                <div>
+                  <h6 class="fw-bold mb-0">Automated Mistake Bank</h6>
+                  <small class="text-muted">Wrong answers are auto-bookmarked for one-click revision.</small>
+                </div>
+              </div>
+              <div class="d-flex align-items-start gap-3">
+                <div class="dash-action-icon icon-bookmarks"><i class="bi bi-stars"></i></div>
+                <div>
+                  <h6 class="fw-bold mb-0">AI Personalized Mentor</h6>
+                  <small class="text-muted">Get actionable 48-hour study roadmaps powered by Gemini.</small>
+                </div>
+              </div>
+            </div>
+          </div>
           <div class="col-md-8 col-lg-5">
             <div class="card auth-card text-center animate-fade-in">
               <div class="card-body p-5">
@@ -257,275 +276,267 @@
 
     <section
       id="dashboard-section"
-      class="py-5"
+      class="py-4 py-md-5"
       style="display: none; min-height: 90vh"
     >
       <div class="container">
-        <div class="text-center mb-4">
-          <h2 class="fw-bold section-title">My Dashboard</h2>
-          <div class="title-underline mx-auto"></div>
+        <div class="dash-header">
+          <div>
+            <h2 class="fw-bold section-title mb-1">My Dashboard</h2>
+            <p class="text-muted small mb-0">Track your UPSC accuracy, negative-marking drain, and confidence calibration.</p>
+          </div>
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span id="dash-streak-badge" class="badge bg-warning-subtle text-warning border border-warning-subtle px-3 py-2 rounded-pill d-none">
+              <i class="bi bi-fire me-1"></i><span id="dash-streak-text">0-day streak</span>
+            </span>
+            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="exportPerformanceCSV()" title="Export attempt history to CSV">
+              <i class="bi bi-download me-1"></i>Export CSV
+            </button>
+          </div>
         </div>
+
+        <div id="dashboard-continue-banner" class="dash-continue-banner d-none"></div>
+        <div id="dashboard-recommend-banner" class="alert alert-light border d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4 d-none"></div>
+
         <div
           id="dashboard-empty-state"
-          class="alert alert-light border text-center py-5 d-none"
+          class="dash-surface-card text-center py-5 mb-4 d-none"
         >
-          <div class="display-5 mb-2">🚀</div>
+          <div class="display-5 mb-2 text-primary"><i class="bi bi-compass"></i></div>
           <h5 class="fw-bold">Welcome! Take your first test</h5>
-          <p class="text-muted">
-            Your performance stats and analytics will appear here.
+          <p class="text-muted mb-3">
+            Your performance stats, confidence analytics, and AI mentor insights will appear here.
           </p>
           <button class="btn btn-primary-custom px-4" onclick="showTestSelection()">
-            Take your first test
+            <i class="bi bi-play-fill me-1"></i>Take your first test
           </button>
         </div>
-        <div
-          class="row row-cols-1 row-cols-md-3 row-cols-lg-5 g-3 mb-5 justify-content-center"
-        >
-          <div class="col">
-            <div
-              class="p-3 bg-white rounded shadow-sm border-start border-4 border-primary h-100"
-            >
-              <h6 class="text-muted text-uppercase small fw-bold">
-                Tests Taken
-              </h6>
-              <h2 class="fw-bold text-primary mb-0" id="stat-total-tests">0</h2>
-            </div>
-          </div>
-          <div class="col">
-            <div
-              class="p-3 bg-white rounded shadow-sm border-start border-4 border-warning h-100"
-            >
-              <h6 class="text-muted text-uppercase small fw-bold">
-                Avg. Score
-              </h6>
-              <h2 class="fw-bold text-warning mb-0" id="stat-avg-score">0%</h2>
-            </div>
-          </div>
-          <div class="col">
-            <div
-              class="p-3 bg-white rounded shadow-sm border-start border-4 border-success h-100"
-            >
-              <h6 class="text-muted text-uppercase small fw-bold" title="Percentage of attempted questions answered correctly">Precision</h6>
-              <h2 class="fw-bold text-success mb-0" id="stat-precision-rate">
-                0%
-              </h2>
-              <small class="text-muted">Net Accuracy</small>
-            </div>
-          </div>
-          <div class="col">
-            <div
-              class="p-3 bg-white rounded shadow-sm border-start border-4 border-danger h-100"
-            >
-              <h6 class="text-muted text-uppercase small fw-bold" title="Marks lost to wrong answers relative to marks gained">Neg. Drain</h6>
-              <h2 class="fw-bold text-danger mb-0" id="stat-negative-drain">
-                0%
-              </h2>
-              <small class="text-muted">Marks Lost</small>
-            </div>
-          </div>
-          <div class="col">
-            <div
-              class="p-3 bg-white rounded shadow-sm border-start border-4 border-info h-100"
-            >
-              <h6 class="text-muted text-uppercase small fw-bold" title="Easy questions you missed, indicating gaps in fundamentals">Concept Gap</h6>
-              <h2 class="fw-bold text-info mb-0" id="stat-concept-gap">0%</h2>
-              <small class="text-muted">Easy Qs Missed</small>
-            </div>
-          </div>
-        </div>
-        <div
-          class="row row-cols-1 row-cols-md-5 g-3 mb-5 justify-content-center"
-        >
-          <div class="col">
-            <div
-              class="p-3 bg-white rounded shadow-sm border-bottom border-4 border-dark h-100"
-            >
-              <h6 class="text-muted text-uppercase small fw-bold">Total Qs</h6>
-              <h2 class="fw-bold mb-0" id="stat-all-total">0</h2>
-            </div>
-          </div>
-          <div class="col">
-            <div
-              class="p-3 bg-white rounded shadow-sm border-bottom border-4 border-primary h-100"
-            >
-              <h6 class="text-muted text-uppercase small fw-bold">Attempted</h6>
-              <h2 class="fw-bold text-primary mb-0" id="stat-all-attempted">
-                0
-              </h2>
-            </div>
-          </div>
-          <div class="col">
-            <div
-              class="p-3 bg-white rounded shadow-sm border-bottom border-4 border-secondary h-100"
-            >
-              <h6 class="text-muted text-uppercase small fw-bold">
-                Unattempted
-              </h6>
-              <h2 class="fw-bold text-secondary mb-0" id="stat-all-unattempted">
-                0
-              </h2>
-            </div>
-          </div>
-          <div class="col">
-            <div
-              class="p-3 bg-white rounded shadow-sm border-bottom border-4 border-success h-100"
-            >
-              <h6 class="text-muted text-uppercase small fw-bold">Correct</h6>
-              <h2 class="fw-bold text-success mb-0" id="stat-all-correct">0</h2>
-            </div>
-          </div>
-          <div class="col">
-            <div
-              class="p-3 bg-white rounded shadow-sm border-bottom border-4 border-danger h-100"
-            >
-              <h6 class="text-muted text-uppercase small fw-bold">Incorrect</h6>
-              <h2 class="fw-bold text-danger mb-0" id="stat-all-incorrect">
-                0
-              </h2>
-            </div>
-          </div>
-        </div>
-        <div class="row justify-content-center mb-4">
+
+        <!-- Quick-Launch Action Bar -->
+        <div class="row g-3 mb-4">
           <div class="col-md-4">
             <div
-              class="card topic-card shadow-sm h-100"
-              style="cursor: pointer"
+              class="dash-action-card"
               onclick="showTestSelection()"
               role="button"
               tabindex="0"
               aria-label="Take Test"
               onkeydown="if(event.key==='Enter'||event.key===' '){this.click(); event.preventDefault();}"
             >
-              <div class="card-body text-center p-4">
-                <div class="display-5 mb-2">🚀</div>
-                <h3 class="fw-bold card-title text-success m-0">Take Test</h3>
+              <div class="dash-action-icon icon-test">
+                <i class="bi bi-journal-check"></i>
               </div>
+              <div>
+                <h6 class="fw-bold mb-0">Take Test</h6>
+                <small class="text-muted">Timed subject &amp; chapter mocks</small>
+              </div>
+              <i class="bi bi-chevron-right ms-auto text-muted"></i>
             </div>
           </div>
           <div class="col-md-4">
             <div
-              class="card topic-card shadow-sm h-100"
-              style="cursor: pointer"
+              class="dash-action-card"
               onclick="startPracticeSelection()"
               role="button"
               tabindex="0"
               aria-label="Practice MCQ"
               onkeydown="if(event.key==='Enter'||event.key===' '){this.click(); event.preventDefault();}"
             >
-              <div class="card-body text-center p-4">
-                <div class="display-5 mb-2">🎯</div>
-                <h3 class="fw-bold card-title text-info m-0">Practice MCQ</h3>
+              <div class="dash-action-icon icon-practice">
+                <i class="bi bi-bullseye"></i>
               </div>
+              <div>
+                <h6 class="fw-bold mb-0">Practice MCQ</h6>
+                <small class="text-muted">Custom topic-wise drills</small>
+              </div>
+              <i class="bi bi-chevron-right ms-auto text-muted"></i>
             </div>
           </div>
           <div class="col-md-4">
             <div
-              class="card topic-card shadow-sm h-100"
-              style="cursor: pointer"
+              class="dash-action-card"
               onclick="showBookmarks()"
               role="button"
               tabindex="0"
               aria-label="My Bookmarks"
               onkeydown="if(event.key==='Enter'||event.key===' '){this.click(); event.preventDefault();}"
             >
-              <div class="card-body text-center p-4">
-                <div class="display-5 mb-2">📑</div>
-                <h3 class="fw-bold card-title text-primary m-0">My Bookmarks</h3>
+              <div class="dash-action-icon icon-bookmarks">
+                <i class="bi bi-bookmark-star-fill"></i>
               </div>
+              <div>
+                <h6 class="fw-bold mb-0">My Bookmarks</h6>
+                <small class="text-muted">Saved &amp; auto-flagged mistakes</small>
+              </div>
+              <i class="bi bi-chevron-right ms-auto text-muted"></i>
             </div>
           </div>
         </div>
 
-        <div class="row justify-content-center mb-5">
-          <div class="col-12">
-            <div
-              class="card border-0 shadow-sm rounded-4 p-4"
-              style="
-                background: linear-gradient(
-                  135deg,
-                  var(--bg-card) 0%,
-                  var(--option-hover) 100%
-                );
-                border: 1px solid var(--border-color);
-              "
-            >
-              <div
-                class="d-flex justify-content-between align-items-center mb-3"
-              >
-                <h5 class="fw-bold text-primary mb-0">
-                  ✨ AI Personalized Mentor
-                </h5>
-                <span class="badge bg-primary rounded-pill">Gemini</span>
+        <!-- 4 Headline KPIs -->
+        <div class="row row-cols-2 row-cols-lg-4 g-3 mb-3">
+          <div class="col">
+            <div class="kpi-card border-start border-4 border-primary">
+              <div class="kpi-card-label">
+                <span>Tests Taken</span>
+                <i class="bi bi-collection text-primary"></i>
               </div>
-
-              <div id="ai-review-content" class="mb-3 text-muted">
-                <p>
-                  Get a personalized performance review powered by Google Gemini
-                  AI. Analyze your weak spots, negative marking patterns, and
-                  confidence gaps.
-                </p>
+              <div class="kpi-card-value text-primary" id="stat-total-tests">0</div>
+              <div class="kpi-card-sub">Completed sessions</div>
+            </div>
+          </div>
+          <div class="col">
+            <div class="kpi-card border-start border-4 border-success">
+              <div class="kpi-card-label" title="Percentage of attempted questions answered correctly">
+                <span>Precision</span>
+                <i class="bi bi-crosshair text-success"></i>
               </div>
-
-              <div id="ai-review-meta" class="small text-muted mb-2"></div>
-
-              <div class="d-flex gap-2 align-items-center flex-wrap">
-                <button
-                  class="btn btn-primary-custom px-4"
-                  onclick="generateAIReview()"
-                  id="btn-generate-ai"
-                >
-                  <span
-                    class="spinner-border spinner-border-sm d-none"
-                    role="status"
-                    aria-hidden="true"
-                    id="ai-loading-spinner"
-                  ></span>
-                  <span id="ai-btn-text">⚡ Analyze My Performance</span>
-                </button>
+              <div class="kpi-card-value text-success" id="stat-precision-rate">0%</div>
+              <div class="kpi-card-sub">Net accuracy</div>
+            </div>
+          </div>
+          <div class="col">
+            <div class="kpi-card border-start border-4 border-danger">
+              <div class="kpi-card-label" title="Marks lost to wrong answers relative to marks gained">
+                <span>Neg. Drain</span>
+                <i class="bi bi-graph-down-arrow text-danger"></i>
               </div>
-              <p class="small text-muted mt-3 mb-0">
-                <i class="bi bi-info-circle me-1"></i>AI-generated analysis —
-                verify with your notes.
-              </p>
+              <div class="kpi-card-value text-danger" id="stat-negative-drain">0%</div>
+              <div class="kpi-card-sub">Marks lost to penalty</div>
+            </div>
+          </div>
+          <div class="col">
+            <div class="kpi-card border-start border-4 border-info">
+              <div class="kpi-card-label" title="Easy questions you missed, indicating gaps in fundamentals">
+                <span>Concept Gap</span>
+                <i class="bi bi-exclamation-diamond text-info"></i>
+              </div>
+              <div class="kpi-card-value text-info" id="stat-concept-gap">0%</div>
+              <div class="kpi-card-sub">Easy Qs missed</div>
             </div>
           </div>
         </div>
 
-        <div class="row justify-content-center mb-4">
-            <div class="col-12 text-center">
-                <div class="btn-group shadow-sm" role="group" aria-label="Chart Data Source">
-                     <input type="radio" class="btn-check" name="dashMode" id="mode-quiz" autocomplete="off" checked onclick="switchDashboardMode('quiz')">
-                     <label class="btn btn-outline-primary px-4 fw-bold" for="mode-quiz">Tests Analysis</label>
-
-                     <input type="radio" class="btn-check" name="dashMode" id="mode-practice" autocomplete="off" onclick="switchDashboardMode('practice')">
-                     <label class="btn btn-outline-primary px-4 fw-bold" for="mode-practice">Practice Analysis</label>
+        <!-- Collapsible Detailed Breakdown -->
+        <div class="mb-4">
+          <button
+            class="dash-breakdown-toggle mb-2"
+            type="button"
+            data-bs-toggle="collapse"
+            data-bs-target="#dashDetailedStats"
+            aria-expanded="false"
+            aria-controls="dashDetailedStats"
+          >
+            <i class="bi bi-bar-chart-steps"></i>
+            <span>Detailed Question Breakdown</span>
+            <i class="bi bi-chevron-down small"></i>
+          </button>
+          <div class="collapse" id="dashDetailedStats">
+            <div class="dash-breakdown-grid">
+              <div class="row row-cols-2 row-cols-sm-3 row-cols-lg-6 g-2">
+                <div class="col dash-mini-stat">
+                  <span class="dash-mini-stat-label">Avg. Score</span>
+                  <span class="dash-mini-stat-val text-warning" id="stat-avg-score">0%</span>
                 </div>
+                <div class="col dash-mini-stat">
+                  <span class="dash-mini-stat-label">Total Qs</span>
+                  <span class="dash-mini-stat-val" id="stat-all-total">0</span>
+                </div>
+                <div class="col dash-mini-stat">
+                  <span class="dash-mini-stat-label">Attempted</span>
+                  <span class="dash-mini-stat-val text-primary" id="stat-all-attempted">0</span>
+                </div>
+                <div class="col dash-mini-stat">
+                  <span class="dash-mini-stat-label">Unattempted</span>
+                  <span class="dash-mini-stat-val text-secondary" id="stat-all-unattempted">0</span>
+                </div>
+                <div class="col dash-mini-stat">
+                  <span class="dash-mini-stat-label">Correct</span>
+                  <span class="dash-mini-stat-val text-success" id="stat-all-correct">0</span>
+                </div>
+                <div class="col dash-mini-stat">
+                  <span class="dash-mini-stat-label">Incorrect</span>
+                  <span class="dash-mini-stat-val text-danger" id="stat-all-incorrect">0</span>
+                </div>
+              </div>
             </div>
+          </div>
         </div>
-        
-        <div class="row justify-content-center mb-5">
-          <div class="col-12">
-            <div class="card border-0 shadow-sm rounded-4 p-4">
-              <h5 class="fw-bold text-primary mb-3">
-                🎯 Overall Confidence Analysis
-              </h5>
-              <div style="position: relative; height: 300px; width: 100%">
+
+        <!-- AI Mentor Card -->
+        <div class="ai-mentor-card mb-4">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+            <div class="d-flex align-items-center gap-2">
+              <i class="bi bi-stars text-primary fs-5"></i>
+              <h5 class="fw-bold text-primary mb-0">AI Personalized Mentor</h5>
+              <span class="badge bg-primary rounded-pill">Gemini</span>
+            </div>
+            <button
+              class="btn btn-primary-custom btn-sm px-3"
+              onclick="generateAIReview()"
+              id="btn-generate-ai"
+            >
+              <span
+                class="spinner-border spinner-border-sm d-none"
+                role="status"
+                aria-hidden="true"
+                id="ai-loading-spinner"
+              ></span>
+              <span id="ai-btn-text"><i class="bi bi-lightning-charge-fill me-1"></i>Analyze My Performance</span>
+            </button>
+          </div>
+
+          <div id="ai-review-content" class="ai-mentor-body mb-2 text-muted">
+            <p class="mb-0">
+              Get a personalized performance review powered by Google Gemini AI. Analyze your weak spots, negative marking patterns, and confidence gaps.
+            </p>
+          </div>
+
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 pt-2 border-top">
+            <small class="text-muted">
+              <i class="bi bi-info-circle me-1"></i>AI-generated analysis — verify with your notes.
+            </small>
+            <div id="ai-review-meta" class="small text-muted"></div>
+          </div>
+        </div>
+
+        <!-- Analytics Charts (Side-by-Side on Desktop) -->
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+          <h5 class="fw-bold mb-0">Performance Analytics</h5>
+          <div class="btn-group btn-group-sm shadow-sm" role="group" aria-label="Chart Data Source">
+            <input type="radio" class="btn-check" name="dashMode" id="mode-quiz" autocomplete="off" checked onclick="switchDashboardMode('quiz')">
+            <label class="btn btn-outline-primary px-3 fw-semibold" for="mode-quiz">Tests Analysis</label>
+
+            <input type="radio" class="btn-check" name="dashMode" id="mode-practice" autocomplete="off" onclick="switchDashboardMode('practice')">
+            <label class="btn btn-outline-primary px-3 fw-semibold" for="mode-practice">Practice Analysis</label>
+          </div>
+        </div>
+
+        <div class="row g-4 mb-4">
+          <div class="col-lg-6">
+            <div class="dash-surface-card">
+              <h6 class="fw-bold text-primary mb-3">
+                <i class="bi bi-bullseye me-1"></i>Overall Confidence Analysis
+              </h6>
+              <div class="dash-chart-box">
                 <canvas id="globalConfidenceChart"></canvas>
               </div>
-              <p class="small text-muted mt-3 text-center">
-                Aggregate accuracy across all recent tests categorized by
-                confidence level.
+              <p class="small text-muted mt-3 mb-0 text-center">
+                Aggregate accuracy across recent sessions by confidence level.
               </p>
             </div>
           </div>
-        </div>
-        <div class="row justify-content-center mb-5">
-          <div class="col-12">
-            <div class="card border-0 shadow-sm rounded-4 p-4">
-              <h5 class="fw-bold text-primary mb-3">📈 Accuracy Trend</h5>
-              <div style="position: relative; height: 300px; width: 100%">
+          <div class="col-lg-6">
+            <div class="dash-surface-card">
+              <h6 class="fw-bold text-primary mb-3">
+                <i class="bi bi-graph-up-arrow me-1"></i>Accuracy Trend
+              </h6>
+              <div class="dash-chart-box">
                 <canvas id="performanceChart"></canvas>
               </div>
+              <p class="small text-muted mt-3 mb-0 text-center">
+                Score progression across your latest attempts.
+              </p>
             </div>
           </div>
         </div>
@@ -626,11 +637,13 @@
           </div>
           <div class="modal-body p-4 text-center">
             <div class="mb-4">
-              <div class="display-1 mb-3">📝</div>
-              <h4 class="fw-bold mb-2" id="start-modal-subject">
+              <div class="dash-action-icon icon-test mx-auto mb-3" style="width: 56px; height: 56px; font-size: 1.6rem;">
+                <i class="bi bi-journal-check"></i>
+              </div>
+              <h4 class="fw-bold mb-1" id="start-modal-subject">
                 Subject Name
               </h4>
-              <p class="text-muted" id="start-modal-chapter">Chapter Name</p>
+              <p class="text-muted mb-0" id="start-modal-chapter">Chapter Name</p>
             </div>
 
             <div class="row g-3 justify-content-center mb-4">
@@ -665,8 +678,8 @@
             <div class="mb-4">
               <label class="form-label fw-bold text-secondary small d-block text-start">Test Mode</label>
               <div class="mode-toggle" role="group" aria-label="Test mode">
-                <button type="button" id="mode-exam-btn" class="mode-toggle-btn active" onclick="setQuizMode('exam')">📝 Exam</button>
-                <button type="button" id="mode-practice-btn" class="mode-toggle-btn" onclick="setQuizMode('practice')">🎯 Practice</button>
+                <button type="button" id="mode-exam-btn" class="mode-toggle-btn active" onclick="setQuizMode('exam')"><i class="bi bi-stopwatch me-1"></i>Exam</button>
+                <button type="button" id="mode-practice-btn" class="mode-toggle-btn" onclick="setQuizMode('practice')"><i class="bi bi-bullseye me-1"></i>Practice</button>
               </div>
               <small class="text-muted d-block text-start mt-1" id="mode-hint">
                 Exam: no instant feedback. Practice: shows the answer and explanation after each answer.
@@ -721,14 +734,14 @@
               class="btn btn-success-custom px-4 d-none"
               id="resume-quiz-btn"
             >
-              ▶ Resume
+              <i class="bi bi-play-fill me-1"></i>Resume
             </button>
             <button
               type="button"
               class="btn btn-primary-custom px-5 shadow pulse-button"
               id="start-quiz-btn"
             >
-              🚀 Start Test
+              <i class="bi bi-rocket-takeoff me-1"></i>Start Test
             </button>
           </div>
         </div>
@@ -746,7 +759,7 @@
         <div class="modal-content border-0 shadow-lg rounded-4">
           <div class="modal-header border-0 bg-light rounded-top-4">
             <h5 class="modal-title fw-bold text-primary">
-              📝 Create Revision Test
+              <i class="bi bi-sliders me-2"></i>Create Revision Test
             </h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
@@ -809,7 +822,7 @@
               class="btn btn-primary-custom px-5 shadow"
               id="generate-revision-btn"
             >
-              🚀 Generate Test
+              <i class="bi bi-play-fill me-1"></i>Generate Test
             </button>
           </div>
         </div>

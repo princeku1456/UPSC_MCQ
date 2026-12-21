@@ -126,10 +126,25 @@ async function renderSubjects() {
 
   if (typeof allQuizData === "undefined" || !allQuizData) {
     container.innerHTML = `
-        <div class="text-center py-5">
-            <div class="spinner-border text-primary" role="status"></div>
-            <p class="mt-2 text-muted">Loading Subjects from Cloud...</p>
-        </div>`;
+      <div class="text-center mb-4">
+        <h4 class="fw-bold section-title">Select a Subject</h4>
+        <div class="title-underline mx-auto"></div>
+      </div>
+      <div class="row g-4">
+        ${Array.from({ length: 6 })
+          .map(
+            () => `
+          <div class="col-md-4 col-lg-3">
+            <div class="skeleton-card">
+              <div class="skeleton-line w-25 mb-3" style="height: 40px; border-radius: 10px;"></div>
+              <div class="skeleton-line w-75 mb-2"></div>
+              <div class="skeleton-line w-50 mb-4"></div>
+              <div class="skeleton-line w-100" style="height: 8px;"></div>
+            </div>
+          </div>`
+          )
+          .join("")}
+      </div>`;
     await DataManager.fetchQuizManifest();
   }
 
@@ -138,6 +153,8 @@ async function renderSubjects() {
       '<div class="alert alert-danger text-center">Failed to load Quiz Data from Firebase!</div>';
     return;
   }
+
+  const inProgressIds = getInProgressChapterIds();
 
   const subjects = Object.keys(allQuizData).map((subjectKey) => {
     const chapters = allQuizData[subjectKey];
@@ -148,18 +165,24 @@ async function renderSubjects() {
       (h) => h && h.subject === subjectKey
     );
     let lastTs = 0;
+    let scoreSum = 0;
     history.forEach((h) => {
       const ts = toTimestampMs(h.timestamp);
       if (ts > lastTs) lastTs = ts;
+      scoreSum += h.scorePercent || 0;
     });
 
     const completedCount = chapterIds.filter((cid) =>
       history.some((h) => h.chapterId === prefix + cid)
     ).length;
+    const hasInProgress = chapterIds.some((cid) =>
+      inProgressIds.has(prefix + cid)
+    );
     const progressPercent =
       chapterIds.length > 0
         ? Math.round((completedCount / chapterIds.length) * 100)
         : 0;
+    const avgAccuracy = history.length > 0 ? Math.round(scoreSum / history.length) : null;
 
     return {
       subjectKey,
@@ -167,6 +190,8 @@ async function renderSubjects() {
       completedCount,
       totalChapters: chapterIds.length,
       progressPercent,
+      avgAccuracy,
+      hasInProgress,
     };
   });
 
@@ -209,7 +234,7 @@ async function renderSubjects() {
   subjects.forEach((s) => {
     const isCompleted = s.progressPercent === 100;
     const col = document.createElement("div");
-    col.className = "col-md-4 col-lg-3 mb-4 subject-col";
+    col.className = "col-md-6 col-lg-3 mb-4 subject-col";
     col.dataset.subject = s.subjectKey;
     col.innerHTML = `
             <div class="card topic-card h-100 ${
@@ -219,29 +244,42 @@ async function renderSubjects() {
                tabindex="0"
                aria-label="Select Subject: ${s.subjectKey}"
                onkeydown="if(event.key==='Enter'||event.key===' '){this.click(); event.preventDefault();}">
-                <div class="card-body text-center p-4 d-flex flex-column">
-                    <div class="display-4 mb-3">${isCompleted ? "🏆" : "📖"}</div>
+                <div class="card-body p-4 d-flex flex-column text-start">
+                    <div class="d-flex justify-content-between align-items-start mb-2">
+                      <div class="subject-icon-badge mb-0">
+                        <i class="bi ${isCompleted ? "bi-trophy-fill" : "bi-book-half"}"></i>
+                      </div>
+                      ${
+                        isCompleted
+                          ? '<span class="badge bg-success-subtle text-success border border-success-subtle">Completed</span>'
+                          : s.hasInProgress
+                            ? '<span class="badge bg-warning-subtle text-warning border border-warning-subtle">In Progress</span>'
+                            : ""
+                      }
+                    </div>
+                    <h5 class="card-title text-primary fw-bold mt-2 mb-1">${s.subjectKey}</h5>
+                    <p class="text-muted small mb-2">${s.completedCount} / ${s.totalChapters} Chapters Done</p>
                     ${
-                      isCompleted
-                        ? '<div class="badge bg-success mb-2 animate-fade-in">✨ Completed</div>'
-                        : ""
+                      s.avgAccuracy !== null
+                        ? `<p class="small text-muted mb-3">Avg accuracy: <strong class="text-body">${s.avgAccuracy}%</strong></p>`
+                        : '<p class="small text-muted mb-3">Not attempted yet</p>'
                     }
-                    <h5 class="card-title text-primary fw-bold">${s.subjectKey}</h5>
-                    <p class="text-muted small mb-3">${s.completedCount} / ${s.totalChapters} Chapters Done</p>
                     <div class="mt-auto">
-                        <div class="progress mb-2" style="height: 25px; background-color: var(--border-color); border-radius: 5px;">
-                            <div class="progress-bar ${
-                              isCompleted ? "bg-success" : ""
-                            }"
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                          <small class="text-muted">Progress</small>
+                          <small class="fw-bold ${
+                            isCompleted ? "text-success" : "text-secondary"
+                          }">${s.progressPercent}%</small>
+                        </div>
+                        <div class="subject-progress-track">
+                            <div class="subject-progress-fill"
                                  role="progressbar"
-                                 style="width: ${s.progressPercent}%; ${
-      !isCompleted ? "background-color: var(--accent-color);" : ""
-    } border-radius: 5px;">
+                                 aria-valuenow="${s.progressPercent}"
+                                 aria-valuemin="0"
+                                 aria-valuemax="100"
+                                 style="width: ${s.progressPercent}%;">
                             </div>
                         </div>
-                        <small class="fw-bold ${
-                          isCompleted ? "text-success" : "text-secondary"
-                        }">${s.progressPercent}% Complete</small>
                     </div>
                 </div>
             </div>`;
@@ -359,17 +397,25 @@ function renderChapters(subjectKey) {
 
     let metaHtml = "";
     if (questionCount) {
-      metaHtml = `<div class="mb-2"><span class="badge bg-light text-dark border me-1">${questionCount} Qs</span><span class="badge bg-light text-dark border">${durationMin}m</span></div>`;
+      metaHtml = `
+        <div class="chapter-meta-row">
+          <span class="chapter-meta-chip"><i class="bi bi-list-ol"></i>${questionCount} Qs</span>
+          <span class="chapter-meta-chip"><i class="bi bi-clock"></i>${durationMin}m</span>
+          ${hasTaken ? `<span class="chapter-meta-chip"><i class="bi bi-award"></i>Best ${bestScore}%</span>` : ""}
+        </div>`;
     }
 
     let actionHtml = "";
     if (hasTaken) {
       actionHtml = `
-            <button class="btn btn-primary-custom w-100 review-perf-btn">👁 Review</button>
-            <button class="btn btn-outline-secondary w-100 mt-2 retake-btn">↻ Retake</button>
-        `;
+        <div class="d-flex gap-2">
+          <button class="btn btn-primary-custom flex-grow-1 review-perf-btn"><i class="bi bi-eye me-1"></i>Review</button>
+          <button class="btn btn-outline-secondary retake-btn" title="Retake test"><i class="bi bi-arrow-repeat me-1"></i>Retake</button>
+        </div>`;
     } else {
-      const startLabel = inProgress ? "▶ Continue" : "🚀 Start Test";
+      const startLabel = inProgress
+        ? '<i class="bi bi-play-fill me-1"></i>Continue'
+        : '<i class="bi bi-play-circle me-1"></i>Start Test';
       actionHtml = `<button class="btn btn-primary-custom w-100 action-btn">${startLabel}</button>`;
     }
 
@@ -2699,23 +2745,42 @@ function submitAll(forceSubmit = false) {
       ? `${Math.round(totalTimeSec)}s`
       : `${Math.floor(totalTimeSec / 60)}m ${Math.round(totalTimeSec % 60)}s`;
 
+  let sureWrongCount = 0;
+  let rushedWrongCount = 0;
+  currentQuizData.forEach((q, i) => {
+    const uAns = userAnswers[i];
+    if (isValidAnswer(uAns) && !uAns.isCorrect) {
+      if (uAns.surety === 100) sureWrongCount++;
+      if ((questionTimeSpent?.[i] || 0) > 0 && (questionTimeSpent?.[i] || 0) < 10) {
+        rushedWrongCount++;
+      }
+    }
+  });
+  const clampedPct = Math.max(0, Math.min(100, parseFloat(percentage) || 0));
+
   document.getElementById("result").innerHTML = `
-        <div class="card border-0 shadow-sm mt-3 result-card">
-            <div class="card-body p-4 text-center">
-                <h4 class="fw-bold text-primary mb-1">Test Complete! 🏆</h4>
-                <div class="result-score fw-bold text-primary my-2">
-                    ${finalScore}<span class="fs-5 text-muted"> / ${totalMarks}</span>
-                </div>
-                <p class="fs-5 fw-bold mb-3">${percentage}%</p>
-                <div class="row g-2 mb-3">
-                    <div class="col-4"><div class="p-2 bg-light rounded border"><small class="text-muted d-block">Correct</small><strong class="text-success">${correct}</strong></div></div>
-                    <div class="col-4"><div class="p-2 bg-light rounded border"><small class="text-muted d-block">Incorrect</small><strong class="text-danger">${incorrect}</strong></div></div>
-                    <div class="col-4"><div class="p-2 bg-light rounded border"><small class="text-muted d-block">Unattempted</small><strong class="text-secondary">${unattempted}</strong></div></div>
-                </div>
-                <p class="small text-muted mb-2">You lost <strong class="text-danger">${marksLost} marks</strong> to wrong answers (negative marking).</p>
-                <p class="small text-muted mb-3">Time taken: ${timeTakenLabel} · Avg ${avgTimeSec}s per question</p>
-                <div id="stats-loading" class="mt-2 text-muted small"><span class="spinner-border spinner-border-sm"></span> Calculating class standing...</div>
+        <div class="result-summary-card text-center animate-fade-in">
+            <div class="small text-uppercase fw-bold text-primary mb-2">
+              <i class="bi bi-trophy-fill text-warning me-1"></i>Test Complete
             </div>
+            <div class="result-score-ring" style="--pct: ${clampedPct}%;">
+              <div class="result-score-ring-inner">
+                <span class="fs-4 fw-bold text-primary">${clampedPct}%</span>
+                <small class="text-muted" style="font-size: 0.72rem;">${finalScore} / ${totalMarks}</small>
+              </div>
+            </div>
+            <div class="row g-2 mb-3 mt-1">
+                <div class="col-4"><div class="p-2 bg-light rounded-3 border"><small class="text-muted d-block">Correct</small><strong class="fs-5 text-success">${correct}</strong></div></div>
+                <div class="col-4"><div class="p-2 bg-light rounded-3 border"><small class="text-muted d-block">Incorrect</small><strong class="fs-5 text-danger">${incorrect}</strong></div></div>
+                <div class="col-4"><div class="p-2 bg-light rounded-3 border"><small class="text-muted d-block">Unattempted</small><strong class="fs-5 text-secondary">${unattempted}</strong></div></div>
+            </div>
+            <div class="d-flex justify-content-center flex-wrap gap-2 mb-3">
+              <span class="result-insight-chip"><i class="bi bi-dash-circle text-danger"></i>Lost ${marksLost} marks</span>
+              <span class="result-insight-chip"><i class="bi bi-clock text-primary"></i>${timeTakenLabel} (${avgTimeSec}s/Q)</span>
+              ${sureWrongCount > 0 ? `<span class="result-insight-chip"><i class="bi bi-exclamation-triangle text-warning"></i>${sureWrongCount} sure-but-wrong</span>` : ""}
+              ${rushedWrongCount > 0 ? `<span class="result-insight-chip"><i class="bi bi-lightning text-danger"></i>${rushedWrongCount} rushed (&lt;10s)</span>` : ""}
+            </div>
+            <div id="stats-loading" class="mt-2 text-muted small"><span class="spinner-border spinner-border-sm"></span> Calculating class standing...</div>
         </div>
         <div id="result-actions" class="d-flex justify-content-center gap-2 mt-3 flex-wrap"></div>
     `;
@@ -2723,7 +2788,7 @@ function submitAll(forceSubmit = false) {
   const actionsDiv = document.getElementById("result-actions");
   const reviewBtn = document.createElement("button");
   reviewBtn.className = "btn btn-primary-custom px-4 shadow";
-  reviewBtn.innerHTML = "👁 Review Performance";
+  reviewBtn.innerHTML = '<i class="bi bi-eye me-1"></i>Review Performance';
   reviewBtn.onclick = () => {
     const subjectPrefix = currentSubject.replace(/\s+/g, "_") + "_";
     const originalChapId = currentChapterId.replace(subjectPrefix, "");
@@ -2741,7 +2806,7 @@ function submitAll(forceSubmit = false) {
 
   const backBtn = document.createElement("button");
   backBtn.className = "btn btn-secondary-custom px-4 shadow";
-  backBtn.innerHTML = "← Back to chapters";
+  backBtn.innerHTML = '<i class="bi bi-arrow-left me-1"></i>Back to chapters';
   backBtn.onclick = () => {
     if (currentSubject && allQuizData && allQuizData[currentSubject]) {
       hideAllSections();
@@ -2757,31 +2822,32 @@ function submitAll(forceSubmit = false) {
   if (incorrect > 0) {
     const retryWrongBtn = document.createElement("button");
     retryWrongBtn.className = "btn btn-outline-danger px-4";
-    retryWrongBtn.innerHTML = `↻ Retry ${incorrect} mistake${incorrect === 1 ? "" : "s"}`;
+    retryWrongBtn.innerHTML = `<i class="bi bi-arrow-repeat me-1"></i>Retry ${incorrect} mistake${incorrect === 1 ? "" : "s"}`;
     retryWrongBtn.onclick = () => retryFiltered("incorrect");
     actionsDiv.appendChild(retryWrongBtn);
   }
   if (unattempted > 0) {
     const retrySkipBtn = document.createElement("button");
     retrySkipBtn.className = "btn btn-outline-secondary px-4";
-    retrySkipBtn.innerHTML = `↻ Retry ${unattempted} unattempted`;
+    retrySkipBtn.innerHTML = `<i class="bi bi-arrow-repeat me-1"></i>Retry ${unattempted} unattempted`;
     retrySkipBtn.onclick = () => retryFiltered("unattempted");
     actionsDiv.appendChild(retrySkipBtn);
   }
 
-  // Hide navigation controls now that the test is submitted
-  ["final-submit-btn", "prev-btn", "next-btn", "clear-btn"].forEach((id) => {
+  // Hide active quiz controls and question container so Result View is front-and-center
+  ["final-submit-btn", "prev-btn", "next-btn", "clear-btn", "question-container", "question-feedback", "bookmark-btn", "mark-review-btn"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.style.display = "none";
   });
+  document.querySelectorAll(".quiz-action-row, .keyboard-hint").forEach((el) => {
+    el.style.display = "none";
+  });
 
-  renderQuestion();
   updateNavHighlights();
 
-  // Bring the result card into view (it renders below the action row)
   document
-    .getElementById("result")
-    .scrollIntoView({ behavior: "smooth", block: "center" });
+    .getElementById("quiz-content")
+    .scrollIntoView({ behavior: "smooth", block: "start" });
 
   if (currentUser) {
     saveResultToCloud(resultObject, leaderboardEntry, now, percentage);
@@ -3255,6 +3321,7 @@ async function showBookmarks() {
   const bookmarks = userBookmarks;
   const container = document.getElementById("test-content-container");
   hideAllSections();
+  if (typeof setActiveNav === "function") setActiveNav("nav-link-bookmarks");
   document.getElementById("test-selection-section").style.display = "block";
   renderBreadcrumbs([
     { label: "Home", onclick: "showHome()" },
@@ -3265,14 +3332,79 @@ async function showBookmarks() {
   if (bookmarks.length === 0) {
     container.innerHTML = `
       <div class="text-center py-5">
-        <div class="display-1 opacity-25 mb-3">📑</div>
-        <h5 class="text-muted">No bookmarks yet.</h5>
-        <p class="text-muted small">Bookmark questions while taking a test to review them here.</p>
+        <div class="display-3 text-muted opacity-50 mb-3"><i class="bi bi-bookmark-star"></i></div>
+        <h5 class="fw-bold">No bookmarks yet</h5>
+        <p class="text-muted small mb-3">Bookmark questions while taking a test—or complete a test to auto-save your mistakes here.</p>
+        <button class="btn btn-primary-custom px-4" onclick="showTestSelection()">
+          <i class="bi bi-journal-check me-1"></i>Browse Tests
+        </button>
       </div>`;
     return;
   }
 
-  const cards = bookmarks
+  const subjects = [...new Set(bookmarks.map((b) => b.subject).filter(Boolean))].sort();
+  const subjectOptions = subjects
+    .map((s) => `<option value="${s}">${s}</option>`)
+    .join("");
+
+  container.innerHTML = `
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+      <div>
+        <h4 class="fw-bold section-title mb-1">My Bookmarks</h4>
+        <p class="text-muted small mb-0">${bookmarks.length} saved question${bookmarks.length === 1 ? "" : "s"} for targeted revision</p>
+      </div>
+      <button class="btn btn-primary-custom shadow-sm" onclick="practiceFilteredBookmarks()">
+        <i class="bi bi-play-fill me-1"></i>Practice as Mini-Quiz
+      </button>
+    </div>
+    <div class="row g-2 mb-4">
+      <div class="col-md-7">
+        <input id="bookmark-search" type="search" class="form-control" placeholder="Search bookmarked questions..." oninput="filterBookmarksList()">
+      </div>
+      <div class="col-md-5">
+        <select id="bookmark-subject-filter" class="form-select" onchange="filterBookmarksList()">
+          <option value="all">All Subjects (${bookmarks.length})</option>
+          ${subjectOptions}
+        </select>
+      </div>
+    </div>
+    <div id="bookmarks-list-container"></div>
+  `;
+
+  filterBookmarksList();
+}
+
+function getFilteredBookmarks() {
+  const search = (document.getElementById("bookmark-search")?.value || "")
+    .trim()
+    .toLowerCase();
+  const subj = document.getElementById("bookmark-subject-filter")?.value || "all";
+
+  return (userBookmarks || []).filter((b) => {
+    if (subj !== "all" && b.subject !== subj) return false;
+    if (search) {
+      const hay = `${b.subject || ""} ${b.chapterName || ""} ${b.text || ""}`.toLowerCase();
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
+}
+
+function filterBookmarksList() {
+  const listEl = document.getElementById("bookmarks-list-container");
+  if (!listEl) return;
+  const filtered = getFilteredBookmarks();
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `
+      <div class="text-center py-4 text-muted">
+        <i class="bi bi-search fs-3 d-block mb-2"></i>
+        No bookmarks match your current filter.
+      </div>`;
+    return;
+  }
+
+  listEl.innerHTML = filtered
     .map((b) => {
       const options = (b.options || [])
         .map(
@@ -3286,9 +3418,9 @@ async function showBookmarks() {
       return `
         <div class="card mb-4 shadow-sm border-0" id="bookmark-${b.id}">
           <div class="card-body p-4">
-            <div class="d-flex justify-content-between align-items-center mb-2">
-              <h6 class="fw-bold text-primary mb-0">${b.subject} — ${b.chapterName}</h6>
-              <button class="btn btn-outline-danger btn-sm" onclick="removeBookmark('${b.id}')"><i class="bi bi-trash"></i></button>
+            <div class="d-flex justify-content-between align-items-center mb-2 gap-2">
+              <span class="badge bg-primary-subtle text-primary border border-primary-subtle">${b.subject} — ${b.chapterName}</span>
+              <button class="btn btn-outline-danger btn-sm" onclick="removeBookmark('${b.id}')" title="Remove bookmark"><i class="bi bi-trash"></i></button>
             </div>
             <div class="fw-bold mb-3">${TextFormatter.formatQuestionText(b.text)}</div>
             <div>${options}</div>
@@ -3297,14 +3429,28 @@ async function showBookmarks() {
         </div>`;
     })
     .join("");
+}
 
-  container.innerHTML = `
-    <div class="text-center mb-4">
-      <h4 class="fw-bold section-title">My Bookmarks</h4>
-      <div class="title-underline mx-auto"></div>
-    </div>
-    ${cards}
-  `;
+function practiceFilteredBookmarks() {
+  const filtered = getFilteredBookmarks();
+  if (!filtered.length) {
+    toastr.warning("No bookmarks available for this filter.");
+    return;
+  }
+
+  currentSubject = filtered[0].subject || "Bookmarks";
+  currentChapterName = `Bookmarks Drill (${filtered.length} Qs)`;
+  currentChapterId = `revision_bookmarks_${Date.now()}`;
+  currentQuizData = filtered.map((b) => ({
+    text: b.text,
+    options: b.options,
+    correctIndex: getCorrectIndex(b),
+    explanation: b.explanation || "",
+  }));
+
+  quizMode = "practice";
+  const timeSeconds = Math.max(5 * 60, currentQuizData.length * 60);
+  startRevisionTestExecution(timeSeconds);
 }
 
 function answerBookmark(id, selectedIndex) {

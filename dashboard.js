@@ -76,8 +76,243 @@ function switchDashboardMode(mode) {
  * Stats are cumulative (Test + Practice).
  * Charts are toggled based on currentDashboardMode.
  */
+function renderContinueBanner() {
+  const banner = document.getElementById("dashboard-continue-banner");
+  if (!banner) return;
+
+  const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  let latest = null;
+
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key || !key.startsWith("quiz_progress_")) continue;
+    try {
+      const data = JSON.parse(localStorage.getItem(key) || "null");
+      if (!data || !data.subject || !data.chapterName) continue;
+      if (!data.timestamp || now - data.timestamp > TWENTY_FOUR_HOURS) continue;
+      if (!latest || data.timestamp > latest.timestamp) {
+        latest = { key, ...data };
+      }
+    } catch (e) {
+      // ignore malformed localStorage entries
+    }
+  }
+
+  if (!latest) {
+    banner.classList.add("d-none");
+    banner.innerHTML = "";
+    return;
+  }
+
+  const answeredCount = latest.userAnswers
+    ? Object.values(latest.userAnswers).filter(
+        (a) => a && typeof a.answer === "number" && a.answer >= 0
+      ).length
+    : 0;
+  const minsLeft = Math.max(1, Math.ceil((latest.remainingTime || 0) / 60));
+  const chapterIdFull = latest.key.replace("quiz_progress_", "");
+  const subjectPrefix = latest.subject.replace(/\s+/g, "_") + "_";
+  const originalChapId = chapterIdFull.startsWith(subjectPrefix)
+    ? chapterIdFull.slice(subjectPrefix.length)
+    : chapterIdFull;
+
+  banner.classList.remove("d-none");
+  banner.innerHTML = `
+    <div class="d-flex align-items-center gap-3">
+      <div class="dash-action-icon icon-practice">
+        <i class="bi bi-play-circle-fill"></i>
+      </div>
+      <div>
+        <div class="small fw-bold text-uppercase text-primary">Continue Where You Left Off</div>
+        <div class="fw-bold">${latest.subject} — ${latest.chapterName}</div>
+        <div class="small text-muted">${answeredCount} answered · ${minsLeft} min left</div>
+      </div>
+    </div>
+    <button type="button" class="btn btn-primary-custom px-4" id="dash-resume-btn">
+      <i class="bi bi-play-fill me-1"></i>Resume Test
+    </button>
+  `;
+
+  const resumeBtn = document.getElementById("dash-resume-btn");
+  if (resumeBtn) {
+    resumeBtn.onclick = () => {
+      if (typeof loadQuiz === "function") {
+        loadQuiz(
+          latest.subject,
+          originalChapId,
+          encodeURIComponent(latest.chapterName)
+        );
+      }
+    };
+  }
+}
+
+function computeStudyStreak(combinedHistory) {
+  if (!combinedHistory || combinedHistory.length === 0) return 0;
+  const dayKeys = new Set();
+  combinedHistory.forEach((item) => {
+    const ts = item.timestamp?.seconds
+      ? item.timestamp.seconds * 1000
+      : item.timestamp
+        ? new Date(item.timestamp).getTime()
+        : 0;
+    if (!ts || Number.isNaN(ts)) return;
+    const d = new Date(ts);
+    dayKeys.add(`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`);
+  });
+  if (dayKeys.size === 0) return 0;
+
+  let streak = 0;
+  const cursor = new Date();
+  const todayKey = `${cursor.getFullYear()}-${cursor.getMonth()}-${cursor.getDate()}`;
+  if (!dayKeys.has(todayKey)) {
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  while (true) {
+    const key = `${cursor.getFullYear()}-${cursor.getMonth()}-${cursor.getDate()}`;
+    if (!dayKeys.has(key)) break;
+    streak++;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return streak;
+}
+
+function renderStreakAndRecommendation(combinedHistory) {
+  const streakBadge = document.getElementById("dash-streak-badge");
+  const streakText = document.getElementById("dash-streak-text");
+  const streak = computeStudyStreak(combinedHistory);
+  if (streakBadge && streakText) {
+    if (streak > 0) {
+      streakText.textContent = `${streak}-day streak`;
+      streakBadge.classList.remove("d-none");
+    } else {
+      streakBadge.classList.add("d-none");
+    }
+  }
+
+  const recBanner = document.getElementById("dashboard-recommend-banner");
+  if (!recBanner) return;
+
+  if (!userHistory || userHistory.length === 0) {
+    recBanner.classList.add("d-none");
+    return;
+  }
+
+  // Find weakest subject by average score
+  const subjMap = {};
+  userHistory.forEach((h) => {
+    if (!h.subject) return;
+    if (!subjMap[h.subject]) subjMap[h.subject] = { sum: 0, count: 0 };
+    subjMap[h.subject].sum += h.scorePercent || 0;
+    subjMap[h.subject].count++;
+  });
+
+  let weakestSubj = null;
+  let weakestAvg = Infinity;
+  Object.entries(subjMap).forEach(([subj, data]) => {
+    const avg = data.sum / data.count;
+    if (avg < weakestAvg) {
+      weakestAvg = avg;
+      weakestSubj = subj;
+    }
+  });
+
+  if (!weakestSubj) {
+    recBanner.classList.add("d-none");
+    return;
+  }
+
+  recBanner.classList.remove("d-none");
+  recBanner.innerHTML = `
+    <div class="d-flex align-items-center gap-2">
+      <i class="bi bi-lightbulb-fill text-warning fs-5"></i>
+      <div>
+        <span class="fw-bold">Recommended Focus:</span>
+        <span class="text-muted">Your lowest average is in <strong>${weakestSubj}</strong> (${weakestAvg.toFixed(1)}%).</span>
+      </div>
+    </div>
+    <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" id="dash-rec-btn">
+      Practice ${weakestSubj} <i class="bi bi-arrow-right ms-1"></i>
+    </button>
+  `;
+  const recBtn = document.getElementById("dash-rec-btn");
+  if (recBtn) {
+    recBtn.onclick = () => {
+      if (typeof showTestSelection === "function") {
+        showTestSelection();
+        setTimeout(() => {
+          if (typeof renderChapters === "function" && typeof allQuizData !== "undefined" && allQuizData && allQuizData[weakestSubj]) {
+            renderChapters(weakestSubj);
+          }
+        }, 250);
+      }
+    };
+  }
+}
+
+function exportPerformanceCSV() {
+  const rows = [
+    ["Date", "Type", "Subject", "Chapter", "Score %", "Correct", "Incorrect", "Unattempted"],
+  ];
+  const all = [
+    ...(userHistory || []).map((r) => ({ ...r, _type: "Test" })),
+    ...(practiceHistory || []).map((r) => ({ ...r, _type: "Practice" })),
+  ];
+
+  if (all.length === 0) {
+    toastr.info("No test or practice history to export yet.");
+    return;
+  }
+
+  all.forEach((r) => {
+    const ts = r.timestamp?.seconds
+      ? new Date(r.timestamp.seconds * 1000).toISOString().slice(0, 10)
+      : r.timestamp
+        ? new Date(r.timestamp).toISOString().slice(0, 10)
+        : "";
+    let c = r.correctCount ?? 0;
+    let inc = r.incorrectCount ?? 0;
+    let un = r.unattemptedCount ?? 0;
+    if (r.userAnswers && c === 0 && inc === 0) {
+      Object.values(r.userAnswers).forEach((a) => {
+        if (a && typeof a.answer === "number" && a.answer >= 0) {
+          if (a.isCorrect) c++;
+          else inc++;
+        }
+      });
+      const totalQ = r.totalMarks ? r.totalMarks / 2 : c + inc;
+      un = Math.max(0, totalQ - (c + inc));
+    }
+    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    rows.push([
+      esc(ts),
+      esc(r._type),
+      esc(r.subject),
+      esc(r.chapterName),
+      esc(r.scorePercent ?? 0),
+      c,
+      inc,
+      un,
+    ]);
+  });
+
+  const csv = rows.map((r) => r.join(",")).join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `upsc_mcq_history_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 function renderDashboardUI() {
+  renderContinueBanner();
   const combinedHistory = [...userHistory, ...practiceHistory];
+  renderStreakAndRecommendation(combinedHistory);
   const chartData = currentDashboardMode === 'quiz' ? userHistory : practiceHistory;
 
   // Empty state for new users (P1-19)

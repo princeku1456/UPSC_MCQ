@@ -96,7 +96,10 @@ function applyTheme(theme) {
 
   const themeToggleBtn = document.getElementById("theme-toggle");
   if (themeToggleBtn) {
-    themeToggleBtn.textContent = theme === "dark" ? "☀️" : "🌙";
+    themeToggleBtn.innerHTML =
+      theme === "dark"
+        ? '<i class="bi bi-sun-fill"></i>'
+        : '<i class="bi bi-moon-stars-fill"></i>';
     themeToggleBtn.setAttribute("aria-pressed", theme === "dark" ? "true" : "false");
   }
 
@@ -369,14 +372,22 @@ function logoutUser() {
 
 function updateUIForLogin() {
   document.getElementById("user-profile").style.display = "block";
-  document.getElementById("nav-menu").style.display = "block";
+  const navMenu = document.getElementById("nav-menu");
+  if (navMenu) navMenu.style.display = "flex";
   const userName = currentUser.email ? currentUser.email.split("@")[0] : "User";
   document.getElementById("user-name-display").textContent = userName;
 }
 
 function updateUIForLogout() {
   document.getElementById("user-profile").style.display = "none";
-  document.getElementById("nav-menu").style.display = "none";
+  const navMenu = document.getElementById("nav-menu");
+  if (navMenu) navMenu.style.display = "none";
+}
+
+function setActiveNav(navId) {
+  document.querySelectorAll("#nav-menu .nav-link").forEach((el) => {
+    el.classList.toggle("active", el.id === navId);
+  });
 }
 
 function handleLogoClick() {
@@ -408,6 +419,7 @@ function showDashboard() {
   if (!currentUser || !currentUser.emailVerified) return showHome();
   isPracticeMode = false;
   hideAllSections();
+  setActiveNav("nav-link-dashboard");
   document.getElementById("dashboard-section").style.display = "block";
   loadUserDashboard();
   renderBreadcrumbs([
@@ -431,6 +443,7 @@ function showTestSelection() {
   if (!currentUser || !currentUser.emailVerified) return showHome();
   isPracticeMode = false;
   hideAllSections();
+  setActiveNav("nav-link-tests");
   document.getElementById("test-selection-section").style.display = "block";
   renderSubjects(); // This will now fetch data if it's missing
 }
