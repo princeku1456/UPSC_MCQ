@@ -278,6 +278,30 @@ const DataManager = {
         return data;
     },
 
+    async fetchAIConfig() {
+        if (this.cache.aiConfig) return this.cache.aiConfig;
+
+        const data = await this.fetchWithCache(
+            "ai_mentor_config",
+            async () => {
+                const doc = await getDb().collection("app_config").doc("keys").get();
+                if (!doc.exists) return {};
+                const d = doc.data() || {};
+                return {
+                    groqKey: d.groq_api_key || null,
+                    openrouterKey: d.openrouter_api_key || null,
+                    geminiKey: d.gemini_api_key || null,
+                };
+            },
+            86400000
+        );
+
+        if (data) {
+            this.cache.aiConfig = data;
+        }
+        return data || {};
+    },
+
     /**
      * Fetches the practice manifest
      */
