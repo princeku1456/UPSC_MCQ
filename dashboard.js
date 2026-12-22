@@ -471,28 +471,116 @@ function renderPerformanceChart(data) {
    4. AI MENTOR LOGIC
    ========================================= */
 
+function buildLocalDiagnosticMarkdown({
+  totalTests,
+  avgScore,
+  precision,
+  drain,
+  gap,
+  weakestSubject,
+}) {
+  const drainNum = parseFloat(drain) || 0;
+  const precNum = parseFloat(precision) || 0;
+  const riskAdvice =
+    drainNum > 15
+      ? `**High Negative Drain (${drain}):** Your wrong answers are erasing too many gained marks. Skip 50/50 guesses unless you can eliminate at least two options.`
+      : `**Controlled Negative Drain (${drain}):** Your risk-taking is well calibrated. Focus on converting unattempted borderline questions.`;
+  const precisionAdvice =
+    precNum < 65
+      ? `**Precision (${precision}) needs tightening:** Prioritize core concept revision before attempting full-length mocks.`
+      : `**Solid Precision (${precision}):** Maintain accuracy while gradually increasing attempt count.`;
+
+  return `#### Clinical Performance Summary
+- **Tests Analyzed:** ${totalTests} · **Avg Score:** ${avgScore} · **Precision:** ${precision}
+- **Negative Drain:** ${drain} · **Concept Gap:** ${gap}
+- **Priority Subject:** **${weakestSubject}**
+
+#### Diagnostic Insights
+- ${riskAdvice}
+- ${precisionAdvice}
+
+#### 48-Hour Tactical Roadmap
+1. **Mistake Bank Drill:** Open **My Bookmarks** and re-attempt all auto-flagged wrong questions from **${weakestSubject.split(" (")[0]}**.
+2. **Concept Gap Audit:** Review your missed *Easy* questions first—these are the fastest marks to recover.
+3. **Targeted Retake:** Take one timed chapter test in **${weakestSubject.split(" (")[0]}** aiming for <12% Negative Drain.`;
+}
+
+async function callOpenSourceMentorAI(prompt, config) {
+  // 1. Groq (Open-source Llama 3.3 70B — fast, free tier)
+  if (config.groqKey && config.groqKey !== "YOUR_GROQ_API_KEY_HERE") {
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${config.groqKey}`,
+      },
+      body: JSON.stringify({
+        model: "llama-3.3-70b-versatile",
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.5,
+      }),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      const text = json.choices?.[0]?.message?.content;
+      if (text) return { text, provider: "Llama 3.3 · Groq" };
+    }
+  }
+
+  // 2. OpenRouter (:free open-source model)
+  if (config.openrouterKey && config.openrouterKey !== "YOUR_OPENROUTER_API_KEY_HERE") {
+    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${config.openrouterKey}`,
+        "HTTP-Referer": window.location.origin,
+        "X-Title": "UPSC MCQ Practice Portal",
+      },
+      body: JSON.stringify({
+        model: "meta-llama/llama-3.3-70b-instruct:free",
+        messages: [{ role: "user", content: prompt }],
+      }),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      const text = json.choices?.[0]?.message?.content;
+      if (text) return { text, provider: "Llama 3.3 · OpenRouter" };
+    }
+  }
+
+  // 3. Existing Gemini fallback if configured
+  if (config.geminiKey && config.geminiKey !== "YOUR_GEMINI_API_KEY_HERE") {
+    const GEMINI_MODEL = "gemini-flash-latest";
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${config.geminiKey}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+      }
+    );
+    if (res.ok) {
+      const json = await res.json();
+      const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (text) return { text, provider: "Gemini" };
+    }
+  }
+
+  return null;
+}
+
 async function generateAIReview() {
-  // Use global configuration key
-  const key = await DataManager.fetchGeminiKey();
-  const GEMINI_MODEL = "gemini-flash-latest"; // Validated working alias
-   
-  if (!key) {
-    toastr.warning("AI Service not configured in Firebase. Please contact admin.");
-    console.error("Missing gemini_api_key in Firestore (app_config/keys)");
-    return;
-  }
-  
-  console.log("Using Gemini Key:", key ? "Loaded" : "MISSING");
-  if (!key || key === "YOUR_GEMINI_API_KEY_HERE") {
-    toastr.warning("AI Service not configured. Please contact support or check config.js");
-    console.error("Missing GEMINI_API_KEY in config.js");
-    return;
-  }
+  const aiConfig =
+    typeof DataManager.fetchAIConfig === "function"
+      ? await DataManager.fetchAIConfig()
+      : { geminiKey: await DataManager.fetchGeminiKey() };
 
   const btn = document.getElementById("btn-generate-ai");
   const spinner = document.getElementById("ai-loading-spinner");
   const btnText = document.getElementById("ai-btn-text");
   const contentDiv = document.getElementById("ai-review-content");
+  const badgeEl = document.getElementById("ai-provider-badge");
 
   // UI Loading State
   btn.disabled = true;
@@ -511,12 +599,13 @@ async function generateAIReview() {
       Date.now() - cached.timestamp < 60 * 60 * 1000
     ) {
       contentDiv.innerHTML = `<div class="animate-fade-in markdown-content">${cached.html}</div>`;
+      if (badgeEl && cached.provider) badgeEl.textContent = cached.provider;
       const metaEl = document.getElementById("ai-review-meta");
       if (metaEl)
         metaEl.textContent = `Last review: ${new Date(cached.timestamp).toLocaleString()}`;
       btn.disabled = false;
       spinner.classList.add("d-none");
-      btnText.textContent = "⚡ Analyze My Performance";
+      btnText.innerHTML = '<i class="bi bi-lightning-charge-fill me-1"></i>Analyze My Performance';
       return;
     }
   } catch (e) {
@@ -651,25 +740,25 @@ async function generateAIReview() {
       - **Goal:** Move the student from "Hard Work" to "Precision Work."
     `;
 
-    // Call Gemini API
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${key}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-        }),
-      }
-    );
-
-    if (!response.ok) {
-      const errData = await response.json();
-      throw new Error(errData.error?.message || "Failed to fetch AI response");
+    let aiResult = null;
+    try {
+      aiResult = await callOpenSourceMentorAI(prompt, aiConfig);
+    } catch (apiErr) {
+      console.warn("External AI provider failed, using local diagnostic:", apiErr);
     }
 
-    const data = await response.json();
-    const aiText = data.candidates[0].content.parts[0].text;
+    const aiText = aiResult
+      ? aiResult.text
+      : buildLocalDiagnosticMarkdown({
+          totalTests,
+          avgScore,
+          precision,
+          drain,
+          gap,
+          weakestSubject,
+        });
+    const providerLabel = aiResult ? aiResult.provider : "Smart Diagnostic";
+    if (badgeEl) badgeEl.textContent = providerLabel;
 
     // Render Response using marked.js for full Markdown support
     // @ts-ignore
@@ -685,7 +774,11 @@ async function generateAIReview() {
     try {
       localStorage.setItem(
         `ai_review_${currentUser.uid}`,
-        JSON.stringify({ html: formattedText, timestamp: nowTs })
+        JSON.stringify({
+          html: formattedText,
+          provider: providerLabel,
+          timestamp: nowTs,
+        })
       );
     } catch (e) {
       // ignore cache write errors
@@ -699,7 +792,7 @@ async function generateAIReview() {
   } finally {
     btn.disabled = false;
     spinner.classList.add("d-none");
-    btnText.textContent = "⚡ Analyze My Performance";
+    btnText.innerHTML = '<i class="bi bi-lightning-charge-fill me-1"></i>Analyze My Performance';
   }
 }
 

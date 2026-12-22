@@ -1781,6 +1781,24 @@ body {
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 1rem;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.dash-continue-banner:hover {
+    transform: translateY(-5px);
+    box-shadow: var(--hover-shadow);
+    border-color: var(--secondary-color);
+}
+
+#dashboard-recommend-banner {
+    box-shadow: var(--card-shadow);
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+#dashboard-recommend-banner:hover {
+    transform: translateY(-5px);
+    box-shadow: var(--hover-shadow);
+    border-color: var(--secondary-color) !important;
 }
 
 [data-theme="dark"] .dash-continue-banner {
@@ -1798,13 +1816,13 @@ body {
     align-items: center;
     gap: 1rem;
     cursor: pointer;
-    transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
     box-shadow: var(--card-shadow);
     height: 100%;
 }
 
 .dash-action-card:hover {
-    transform: translateY(-2px);
+    transform: translateY(-5px);
     box-shadow: var(--hover-shadow);
     border-color: var(--secondary-color);
 }
@@ -1831,17 +1849,18 @@ body {
 /* Headline KPI Cards */
 .kpi-card {
     background: var(--bg-card);
-    border: none;
+    border: 1px solid var(--border-color);
     border-radius: 14px;
     padding: 1.1rem 1.25rem;
     box-shadow: var(--card-shadow);
     height: 100%;
-    transition: transform 0.18s ease, box-shadow 0.18s ease;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .kpi-card:hover {
-    transform: translateY(-2px);
+    transform: translateY(-5px);
     box-shadow: var(--hover-shadow);
+    border-color: var(--secondary-color);
 }
 
 .kpi-card-label {
@@ -1888,6 +1907,14 @@ body {
     border: 1px solid var(--border-color);
     border-radius: 14px;
     padding: 1rem 1.25rem;
+    box-shadow: var(--card-shadow);
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.dash-breakdown-grid:hover {
+    transform: translateY(-5px);
+    box-shadow: var(--hover-shadow);
+    border-color: var(--secondary-color);
 }
 
 .dash-mini-stat {
@@ -1917,6 +1944,13 @@ body {
     padding: 1.35rem;
     box-shadow: var(--card-shadow);
     height: 100%;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.dash-surface-card:hover {
+    transform: translateY(-5px);
+    box-shadow: var(--hover-shadow);
+    border-color: var(--secondary-color);
 }
 
 .dash-chart-box {
@@ -1931,6 +1965,13 @@ body {
     border-radius: 16px;
     padding: 1.35rem 1.5rem;
     box-shadow: var(--card-shadow);
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.ai-mentor-card:hover {
+    transform: translateY(-5px);
+    box-shadow: var(--hover-shadow);
+    border-color: var(--secondary-color);
 }
 
 .ai-mentor-body {

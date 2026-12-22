@@ -6,6 +6,35 @@ let adminAnalysisCache = {};
 
 // Global variable for quiz structure
 let allQuizData = null;
+let currentAccuracyFilter = "all";
+let currentSortMode = "default";
+
+/* --- Theme & Scroll Helpers --- */
+function applyAdminTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  const icon = document.getElementById("theme-icon");
+  if (icon) {
+    icon.className = theme === "dark" ? "bi bi-sun-fill" : "bi bi-moon-stars-fill";
+  }
+}
+
+function toggleAdminTheme() {
+  const current = document.documentElement.getAttribute("data-theme") || "light";
+  const next = current === "dark" ? "light" : "dark";
+  localStorage.setItem("theme", next);
+  applyAdminTheme(next);
+}
+
+(function initAdminTheme() {
+  const saved = localStorage.getItem("theme") || "light";
+  applyAdminTheme(saved);
+
+  window.addEventListener("scroll", () => {
+    const btn = document.getElementById("admin-back-to-top");
+    if (!btn) return;
+    btn.style.display = window.scrollY > 400 ? "inline-flex" : "none";
+  });
+})();
 
 /* --- Auth & UI Management --- */
 auth.onAuthStateChanged((user) => {
@@ -31,11 +60,15 @@ auth.onAuthStateChanged((user) => {
 function showLogin() {
   document.getElementById("admin-login-section").style.display = "block";
   document.getElementById("admin-dashboard-section").style.display = "none";
+  const logoutBtn = document.getElementById("admin-logout-btn");
+  if (logoutBtn) logoutBtn.classList.add("d-none");
 }
 
 function showDashboard() {
   document.getElementById("admin-login-section").style.display = "none";
   document.getElementById("admin-dashboard-section").style.display = "block";
+  const logoutBtn = document.getElementById("admin-logout-btn");
+  if (logoutBtn) logoutBtn.classList.remove("d-none");
   loadAllUserEmails();
 }
 
@@ -72,10 +105,23 @@ async function loadAllUserEmails() {
     select.appendChild(fragment);
 
     // Initialize Select2 after populating
-    $(select).select2({
+    const $select = $(select);
+    if ($select.hasClass("select2-hidden-accessible")) {
+      $select.select2("destroy");
+    }
+    $select.select2({
       theme: 'bootstrap-5',
       placeholder: "Select a User Email...",
-      allowClear: true
+      allowClear: true,
+      width: '100%'
+    });
+
+    $select.off("select2:select.adminSearch").on("select2:select.adminSearch", () => {
+      searchUserAttempts();
+    });
+    $select.off("select2:clear.adminSearch").on("select2:clear.adminSearch", () => {
+      const container = document.getElementById("user-attempts-container");
+      if (container) container.style.display = "none";
     });
   } catch (error) {
     console.error("Error loading user emails:", error);
@@ -146,22 +192,43 @@ async function loadSubjects() {
     fragment.appendChild(opt);
   });
   subSelect.appendChild(fragment);
-  
-  subSelect.addEventListener("change", loadChapters);
+
+  const $subSelect = $(subSelect);
+  if ($subSelect.hasClass("select2-hidden-accessible")) {
+    $subSelect.select2("destroy");
+  }
+  $subSelect.select2({
+    theme: "bootstrap-5",
+    placeholder: "-- Choose Subject --",
+    width: "100%"
+  });
+
+  $subSelect.off("change.adminLoad").on("change.adminLoad", loadChapters);
+  loadChapters();
 }
 
 function loadChapters() {
   const sub = document.getElementById("subject-select").value;
   const chapSelect = document.getElementById("chapter-select");
+  const $chapSelect = $(chapSelect);
+  if ($chapSelect.hasClass("select2-hidden-accessible")) {
+    $chapSelect.select2("destroy");
+  }
+
   chapSelect.innerHTML = '<option value="">-- Choose Test --</option>';
-  
+
   if (!sub || !allQuizData[sub]) {
     chapSelect.disabled = true;
+    $chapSelect.select2({
+      theme: "bootstrap-5",
+      placeholder: "-- Choose Test --",
+      width: "100%"
+    });
     return;
   }
 
   // Sort chapters numerically (e.g., Test-1, Test-2)
-  const sortedChapters = Object.keys(allQuizData[sub]).sort((a, b) => 
+  const sortedChapters = Object.keys(allQuizData[sub]).sort((a, b) =>
     a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
   );
 
@@ -175,6 +242,12 @@ function loadChapters() {
   });
   chapSelect.appendChild(fragment);
   chapSelect.disabled = false;
+
+  $chapSelect.select2({
+    theme: "bootstrap-5",
+    placeholder: "-- Choose Test --",
+    width: "100%"
+  });
 }
 
 /* --- Optimized Analysis Logic with Heat Map Palette --- */
@@ -231,9 +304,12 @@ async function loadTestAnalysis() {
     layout.style.display = "flex";
 
     const questionAccuracies = calculateAccuracies(quizQuestions, results);
+    currentAccuracyFilter = "all";
+    currentSortMode = "default";
 
     // Re-render all components with fresh data
     renderPalette(questionAccuracies);
+    renderTestSummaryKPIs(container, statsData, questionAccuracies);
     renderOptimizedLeaderboard(
       container,
       statsData.leaderboard || [],
@@ -308,23 +384,93 @@ function renderPalette(accuracies) {
     };
 
     item.onclick = () => {
+      document.querySelectorAll(".palette-item.active").forEach(el => el.classList.remove("active"));
+      item.classList.add("active");
+
       const el = document.getElementById(`q-card-${i}`);
-      if (el) el.scrollIntoView({ behavior: "smooth" });
+      if (el) {
+        if (el.style.display === "none") {
+          setAccuracyFilter("all");
+        }
+        el.scrollIntoView({ behavior: "smooth" });
+      }
     };
     fragment.appendChild(item);
   });
   grid.appendChild(fragment);
 }
 
+function renderTestSummaryKPIs(container, stats, accuracies) {
+  const totalAttempts = stats.totalAttempts || 0;
+  const globalAvg = stats.average ? stats.average.toFixed(1) : "0.0";
+  const highestScore = stats.highestScore !== undefined
+    ? Number(stats.highestScore).toFixed(1)
+    : (stats.allScores && stats.allScores.length ? Math.max(...stats.allScores).toFixed(1) : "0.0");
+  const highErrorCount = accuracies.filter(acc => acc < 40).length;
+
+  const kpiRow = document.createElement("div");
+  kpiRow.className = "row row-cols-2 row-cols-md-4 g-3 mb-4";
+  kpiRow.innerHTML = `
+    <div class="col">
+      <div class="kpi-card">
+        <div class="kpi-card-label"><span>Attempts</span><i class="bi bi-people text-primary"></i></div>
+        <div class="kpi-card-value text-primary">${totalAttempts}</div>
+        <div class="kpi-card-sub">Submitted tests</div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="kpi-card">
+        <div class="kpi-card-label"><span>Global Avg</span><i class="bi bi-graph-up text-info"></i></div>
+        <div class="kpi-card-value text-info">${globalAvg}%</div>
+        <div class="kpi-card-sub">Class mean</div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="kpi-card">
+        <div class="kpi-card-label"><span>Highest</span><i class="bi bi-trophy text-success"></i></div>
+        <div class="kpi-card-value text-success">${highestScore}%</div>
+        <div class="kpi-card-sub">Top score</div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="kpi-card">
+        <div class="kpi-card-label"><span>High-Error Qs</span><i class="bi bi-exclamation-triangle text-danger"></i></div>
+        <div class="kpi-card-value text-danger">${highErrorCount}</div>
+        <div class="kpi-card-sub">&lt;40% accuracy</div>
+      </div>
+    </div>
+  `;
+  container.appendChild(kpiRow);
+}
+
 /**
  * UPDATED: Renders question analysis including user-specific surety percentages
  */
 function renderQuestionAnalysis(container, questions, results, accuracies) {
+  const lowCount = accuracies.filter(a => a < 40).length;
+  const midCount = accuracies.filter(a => a >= 40 && a <= 70).length;
+  const highCount = accuracies.filter(a => a > 70).length;
+
   const header = document.createElement("div");
   header.className = "d-flex justify-content-between align-items-center mb-4 mt-2 flex-wrap gap-2";
-  header.innerHTML = `<h4 class="fw-bold text-dark border-start border-4 border-primary ps-3 mb-0">📊 Discussion Dashboard</h4>
-    <button class="btn btn-outline-danger btn-sm" id="btn-high-error-only" onclick="toggleHighErrorOnly()">Show only high-error</button>`;
+  header.innerHTML = `
+    <h4 class="fw-bold border-start border-4 border-primary ps-3 mb-0">📊 Discussion Dashboard</h4>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <div class="btn-group btn-group-sm" role="group" aria-label="Accuracy filter">
+        <button type="button" class="btn btn-outline-primary active" data-acc-filter="all" onclick="setAccuracyFilter('all')">All (${questions.length})</button>
+        <button type="button" class="btn btn-outline-danger" data-acc-filter="low" onclick="setAccuracyFilter('low')">&lt;40% (${lowCount})</button>
+        <button type="button" class="btn btn-outline-warning" data-acc-filter="mid" onclick="setAccuracyFilter('mid')">40–70% (${midCount})</button>
+        <button type="button" class="btn btn-outline-success" data-acc-filter="high" onclick="setAccuracyFilter('high')">&gt;70% (${highCount})</button>
+      </div>
+      <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-sort-accuracy" onclick="toggleAccuracySort()">
+        <i class="bi bi-sort-numeric-down me-1"></i>Lowest Accuracy First
+      </button>
+    </div>`;
   container.appendChild(header);
+
+  const cardsWrapper = document.createElement("div");
+  cardsWrapper.id = "questions-cards-wrapper";
+  container.appendChild(cardsWrapper);
 
   // PERFORMANCE OPTIMIZATION: Pre-calculate user names to avoid redundant string splitting in the nested loop
   const resultsWithUserNames = results.map(res => ({
@@ -356,32 +502,39 @@ function renderQuestionAnalysis(container, questions, results, accuracies) {
     const accuracy = accuracies[qIdx];
     const card = document.createElement("div");
     card.id = `q-card-${qIdx}`;
-    card.className = `card mb-5 shadow-sm border-0 rounded-4 admin-q-card ${accuracy < 40 ? "high-error" : ""}`;
+    card.dataset.accuracy = accuracy;
+    card.dataset.qindex = qIdx;
+    card.className = `card mb-4 shadow-sm rounded-4 admin-q-card ${accuracy < 40 ? "high-error" : ""}`;
 
     const optionsHtml = q.options.map((opt, oIdx) => {
       const isCorrect = oIdx === correctIndex;
       const users = optionBuckets[oIdx];
       const percent = results.length > 0 ? Math.round((users.length / results.length) * 100) : 0;
+      const barColor = isCorrect ? "bg-success" : "bg-secondary";
 
       return `
-        <div class="p-3 border rounded-3 mb-2 ${isCorrect ? "bg-success bg-opacity-10 border-success" : "bg-white"}">
-            <div class="d-flex justify-content-between align-items-center">
+        <div class="p-3 rounded-3 mb-2 ${isCorrect ? "bg-success bg-opacity-10 border border-success" : "admin-opt-box"}">
+            <div class="d-flex justify-content-between align-items-center gap-2">
                 <div>
                     <span class="badge ${isCorrect ? "bg-success" : "bg-secondary"} me-2">${String.fromCharCode(65 + oIdx)}</span>
-                    <span class="${isCorrect ? "fw-bold text-success" : ""}">${opt}</span>
+                    <span class="${isCorrect ? "fw-bold text-success" : ""}">${TextFormatter.formatQuestionText(opt)}</span>
                 </div>
-                <span class="fw-bold text-muted small">${users.length} Users (${percent}%)</span>
+                <span class="fw-bold text-muted small text-nowrap">${users.length} Users (${percent}%)</span>
             </div>
+            <div class="admin-opt-progress">
+                <div class="admin-opt-progress-fill ${barColor}" style="width: ${percent}%"></div>
+            </div>
+            ${users.length > 0 ? `
             <div class="d-flex flex-wrap gap-2 mt-2 user-list-container">
                 ${users.map(u => `
                     <span class="badge user-tag d-flex align-items-center gap-1">
                         ${u.name} 
-                        <strong class="text-primary" style="font-size: 0.65rem; border-left: 1px solid #ddd; padding-left: 4px;">
+                        <strong style="font-size: 0.65rem; border-left: 1px solid var(--border-color); padding-left: 4px;">
                             ${u.surety}
                         </strong>
                     </span>
                 `).join("")}
-            </div>
+            </div>` : ""}
         </div>`;
     }).join("");
 
@@ -389,27 +542,27 @@ function renderQuestionAnalysis(container, questions, results, accuracies) {
         <div class="card-body p-4">
             <div class="d-flex justify-content-between mb-3">
                 <span class="badge bg-primary bg-opacity-10 text-primary">Question ${qIdx + 1}</span>
-                <span class="badge bg-light text-dark border">Accuracy: ${accuracy}%</span>
+                <span class="badge ${accuracy < 40 ? 'bg-danger' : accuracy <= 70 ? 'bg-warning text-dark' : 'bg-success'}">Accuracy: ${accuracy}%</span>
             </div>
             <div class="fw-bold mb-4 h5">${TextFormatter.formatQuestionText(q.text)}</div>
             <div class="row g-4">
                 <div class="col-12">
                     ${optionsHtml}
-                    <div class="mt-3 p-2 bg-light rounded-3 border-dashed border-2">
+                    <div class="mt-3 p-2 admin-opt-box rounded-3">
                         <small class="text-muted fw-bold">⚪ SKIPPED (${skippedUsers.length})</small>
-                        <div class="d-flex flex-wrap gap-1 mt-1">
+                        <div class="d-flex flex-wrap gap-1 mt-1 user-list-container">
                             ${skippedUsers.map(u => `
-                                <span class="badge user-tag border-secondary text-secondary">
-                                    ${u.name} <small class="ms-1 opacity-50">(${u.surety})</small>
+                                <span class="badge user-tag">
+                                    ${u.name} <small class="ms-1 opacity-75">(${u.surety})</small>
                                 </span>
-                            `).join("") || "None"}
+                            `).join("") || '<span class="small text-muted">None</span>'}
                         </div>
                     </div>
                 </div>
                 <div class="col-12">
                     <div class="explanation-box mb-3">
-                        <h6 class="fw-bold text-warning-emphasis"><i class="bi bi-lightbulb"></i> Explanation:</h6>
-                        <p class="small m-0">${q.explanation || "No explanation."}</p>
+                        <h6 class="fw-bold text-warning-emphasis"><i class="bi bi-lightbulb me-1"></i>Explanation:</h6>
+                        <div class="small m-0">${q.explanation ? TextFormatter.formatQuestionText(q.explanation) : "No explanation."}</div>
                     </div>
                     <div class="p-3 bg-primary bg-opacity-10 rounded-3">
                         <small class="fw-bold text-primary d-block mb-1">DISCUSSION TIP</small>
@@ -420,21 +573,54 @@ function renderQuestionAnalysis(container, questions, results, accuracies) {
                 </div>
             </div>
         </div>`;
-    container.appendChild(card);
+    cardsWrapper.appendChild(card);
   });
 }
 
-let highErrorOnly = false;
+function matchesAccuracyBucket(acc, filter) {
+  if (filter === "low") return acc < 40;
+  if (filter === "mid") return acc >= 40 && acc <= 70;
+  if (filter === "high") return acc > 70;
+  return true;
+}
 
-function toggleHighErrorOnly() {
-  highErrorOnly = !highErrorOnly;
-  const btn = document.getElementById("btn-high-error-only");
-  if (btn) btn.classList.toggle("active", highErrorOnly);
-  document.querySelectorAll(".admin-q-card").forEach((card) => {
-    if (highErrorOnly) {
-      card.style.display = card.classList.contains("high-error") ? "" : "none";
-    } else {
-      card.style.display = "";
+function setAccuracyFilter(filter) {
+  currentAccuracyFilter = filter;
+  document.querySelectorAll("[data-acc-filter]").forEach((btn) => {
+    btn.classList.toggle("active", btn.getAttribute("data-acc-filter") === filter);
+  });
+  applyDiscussionFilters();
+}
+
+function toggleAccuracySort() {
+  currentSortMode = currentSortMode === "default" ? "lowest" : "default";
+  const btn = document.getElementById("btn-sort-accuracy");
+  if (btn) btn.classList.toggle("active", currentSortMode === "lowest");
+  applyDiscussionFilters();
+}
+
+function applyDiscussionFilters() {
+  const wrapper = document.getElementById("questions-cards-wrapper");
+  if (!wrapper) return;
+
+  const cards = Array.from(wrapper.querySelectorAll(".admin-q-card"));
+  cards.sort((a, b) => {
+    if (currentSortMode === "lowest") {
+      return Number(a.dataset.accuracy) - Number(b.dataset.accuracy);
+    }
+    return Number(a.dataset.qindex) - Number(b.dataset.qindex);
+  });
+
+  const paletteItems = document.querySelectorAll("#admin-palette-grid .palette-item");
+  cards.forEach((card) => {
+    const acc = Number(card.dataset.accuracy);
+    const qIdx = Number(card.dataset.qindex);
+    const visible = matchesAccuracyBucket(acc, currentAccuracyFilter);
+    card.style.display = visible ? "" : "none";
+    wrapper.appendChild(card);
+
+    if (paletteItems[qIdx]) {
+      paletteItems[qIdx].classList.toggle("dimmed", !visible);
     }
   });
 }
@@ -454,26 +640,25 @@ function renderOptimizedLeaderboard(container, leaderboardArr, stats) {
     )
     .join("");
 
-  container.innerHTML = `
-        <div class="card border-0 shadow-sm rounded-4 overflow-hidden mb-5">
-            <div class="card-header bg-white border-bottom p-4">
-                <h5 class="fw-bold text-primary m-0">🏆 Leaderboard</h5>
-                <small class="text-muted">Total Attempts: ${
-                  stats.totalAttempts
-                } | Global Avg: ${
-    stats.average ? stats.average.toFixed(1) : 0
-  }%</small>
+  const lbCard = document.createElement("div");
+  lbCard.className = "admin-surface-card overflow-hidden mb-4";
+  lbCard.innerHTML = `
+            <div class="p-4 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div>
+                    <h5 class="fw-bold text-primary m-0">🏆 Leaderboard</h5>
+                    <small class="text-muted">Total Attempts: ${stats.totalAttempts} | Global Avg: ${stats.average ? stats.average.toFixed(1) : 0}%</small>
+                </div>
             </div>
             <div class="table-responsive">
-                <table class="table table-hover mb-0">
+                <table class="table table-hover mb-0 align-middle">
                     <thead class="table-light"><tr><th>Rank</th><th>User</th><th>Score</th><th>Accuracy</th></tr></thead>
                     <tbody>${
                       rows ||
-                      '<tr><td colspan="4" class="text-center">No records.</td></tr>'
+                      '<tr><td colspan="4" class="text-center py-3 text-muted">No records.</td></tr>'
                     }</tbody>
                 </table>
-            </div>
-        </div>`;
+            </div>`;
+  container.appendChild(lbCard);
 }
 
 
@@ -487,6 +672,9 @@ async function searchUserAttempts() {
     const displayEmail = document.getElementById("display-search-email");
 
     if (!email) return toastr.warning("Please enter a user email.");
+
+    const summaryStrip = document.getElementById("user-summary-strip");
+    if (summaryStrip) summaryStrip.innerHTML = "";
 
     // UI Loading state
     tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4"><div class="spinner-border spinner-border-sm text-primary"></div> Fetching user records...</td></tr>';
@@ -505,16 +693,24 @@ async function searchUserAttempts() {
         }
 
         tbody.innerHTML = "";
+        let totalScoreSum = 0;
+        let bestScore = 0;
+        const totalCount = snapshot.size;
+
         snapshot.forEach(doc => {
             const data = doc.data();
             const date = data.timestamp ? new Date(data.timestamp.toDate()).toLocaleDateString() : "N/A";
+            const pct = Number(data.scorePercent || 0);
+            totalScoreSum += pct;
+            if (pct > bestScore) bestScore = pct;
+            const scoreBadgeClass = pct >= 70 ? "bg-success" : pct >= 40 ? "bg-warning text-dark" : "bg-danger";
             
             const tr = document.createElement("tr");
             tr.innerHTML = `
                 <td><small class="text-muted">${date}</small></td>
                 <td><span class="fw-bold">${data.subject}</span></td>
                 <td>${data.chapterName}</td>
-                <td><span class="badge bg-primary">${data.scorePercent}%</span></td>
+                <td><span class="badge ${scoreBadgeClass}">${pct}%</span></td>
                 <td class="text-end">
                     <button class="btn btn-outline-primary btn-sm me-1" onclick="viewUserAttempt('${doc.id}', '${data.chapterId}', '${data.chapterName}')">
                         <i class="bi bi-eye"></i> View
@@ -526,6 +722,15 @@ async function searchUserAttempts() {
             `;
             tbody.appendChild(tr);
         });
+
+        if (summaryStrip) {
+            const avgScore = (totalScoreSum / totalCount).toFixed(1);
+            summaryStrip.innerHTML = `
+              <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1">Attempts: ${totalCount}</span>
+              <span class="badge bg-info-subtle text-info border border-info-subtle px-2 py-1">Avg: ${avgScore}%</span>
+              <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">Best: ${bestScore}%</span>
+            `;
+        }
 
     } catch (error) {
         console.error("Search Error:", error);
@@ -801,9 +1006,10 @@ async function viewUserAttempt(docId, chapterId, chapterName) {
 
             ${subjectStatsHtml}
 
-            <div class="d-flex justify-content-between align-items-center mb-3">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
                 <h5 class="fw-bold m-0">Detailed Analysis</h5>
-                <div class="btn-group btn-group-sm" role="group">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                  <div class="btn-group btn-group-sm" role="group">
                     <input type="radio" class="btn-check" name="adminQFilter" id="btnradio-all" autocomplete="off" checked onchange="filterAdminQuestions('all')">
                     <label class="btn btn-outline-primary" for="btnradio-all">All</label>
 
@@ -816,10 +1022,11 @@ async function viewUserAttempt(docId, chapterId, chapterName) {
                     <input type="radio" class="btn-check" name="adminQFilter" id="btnradio-unattempted" autocomplete="off" onchange="filterAdminQuestions('unattempted')">
                     <label class="btn btn-outline-secondary" for="btnradio-unattempted">Unattempted</label>
                 </div>
-                <select id="adminSubjFilter" class="form-select form-select-sm w-auto ms-2" onchange="filterAdminQuestions()">
+                  <select id="adminSubjFilter" class="form-select form-select-sm w-auto" onchange="filterAdminQuestions()">
                     <option value="all">All Subjects</option>
                     ${Object.keys(subjectStats).sort().map(s => `<option value="${s}">${s}</option>`).join('')}
-                </select>
+                  </select>
+                </div>
             </div>
 
             <div class="mt-2" id="admin-questions-list">
