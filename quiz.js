@@ -504,11 +504,37 @@ function openRevisionModal(subjectKey) {
   generateBtn.disabled = false;
   generateBtn.innerHTML = "🚀 Generate Test";
 
+  resetRevisionFilters();
   updateRevisionAvailable();
 
   const modalEl = document.getElementById('revisionTestModal');
   const modal = new bootstrap.Modal(modalEl);
   modal.show();
+}
+
+function resetRevisionFilters() {
+  selectAllRevisionFilters();
+}
+
+function selectAllRevisionFilters() {
+  document.querySelectorAll(".revision-filter-checkbox").forEach((cb) => {
+    cb.checked = true;
+  });
+  updateRevisionFilterCount();
+}
+
+function clearRevisionFilters() {
+  document.querySelectorAll(".revision-filter-checkbox").forEach((cb) => {
+    cb.checked = false;
+  });
+  updateRevisionFilterCount();
+}
+
+function updateRevisionFilterCount() {
+  const checked = document.querySelectorAll(".revision-filter-checkbox:checked").length;
+  const countEl = document.getElementById("revision-filter-selected-count");
+  if (countEl) countEl.textContent = checked + " selected";
+  updateRevisionAvailable();
 }
 
 function selectAllRevisionTests() {
@@ -562,12 +588,19 @@ async function generateRevisionTest(subjectKey) {
     return;
   }
 
+  const filterCheckboxes = document.querySelectorAll(".revision-filter-checkbox:checked");
+  if (filterCheckboxes.length === 0) {
+    toastr.warning("Please select at least one question filter.");
+    return;
+  }
+
   const generateBtn = document.getElementById("generate-revision-btn");
   const originalText = generateBtn.innerHTML;
   generateBtn.disabled = true;
   generateBtn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Generating...';
 
-  const filterType = document.getElementById("revision-filter")?.value || "all";
+  const filterTypes = Array.from(filterCheckboxes).map((cb) => cb.value);
+  const includeAll = filterTypes.length === 3;
   const revisionCount = parseInt(
     document.getElementById("revision-count")?.value || "50"
   );
@@ -601,26 +634,16 @@ async function generateRevisionTest(subjectKey) {
         const taggedQuestions = questions.map((q, qIndex) => {
             let include = true;
 
-            if (filterType !== "all") {
-                if (!latestResult) {
-                    // If user hasn't attempted this test, all questions are unattempted.
-                    if (filterType === "correct" || filterType === "incorrect") {
-                        include = false;
-                    } else if (filterType === "unattempted") {
-                        include = true;
-                    }
-                } else {
+            if (!includeAll) {
+                let status = "unattempted";
+                if (latestResult) {
                     const uAns = latestResult.userAnswers && latestResult.userAnswers[qIndex];
-                    if (!isValidAnswer(uAns)) {
-                        include = (filterType === "unattempted");
-                    } else {
+                    if (isValidAnswer(uAns)) {
                         const correctIndex = getCorrectIndex(q);
-                        const isCorrect = uAns.answer === correctIndex;
-                        if (filterType === "correct" && !isCorrect) include = false;
-                        if (filterType === "incorrect" && isCorrect) include = false;
-                        if (filterType === "unattempted") include = false; // Because it was attempted
+                        status = (uAns.answer === correctIndex) ? "correct" : "incorrect";
                     }
                 }
+                include = filterTypes.includes(status);
             }
 
             if (include) {

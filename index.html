@@ -776,16 +776,32 @@
           <div class="modal-body p-4">
             <p class="text-muted small mb-3">Build a revision test from questions you've already attempted. Questions are randomly selected from the chosen tests.</p>
 
-            <div class="row g-3 mb-3">
-              <div class="col-6">
-                <label for="revision-filter" class="form-label fw-bold text-secondary small">Filter Questions</label>
-                <select class="form-select form-select-sm" id="revision-filter" onchange="updateRevisionAvailable()">
-                  <option value="all">All Questions</option>
-                  <option value="incorrect">Incorrect Only</option>
-                  <option value="correct">Correct Only</option>
-                  <option value="unattempted">Unattempted Only</option>
-                </select>
+            <div class="mb-3">
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <label class="form-label fw-bold text-secondary small mb-0">Filter Questions</label>
+                <div class="d-flex gap-2 align-items-center">
+                  <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none select-quick-btn" onclick="selectAllRevisionFilters()">Select all</button>
+                  <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none text-muted select-quick-btn" onclick="clearRevisionFilters()">Clear</button>
+                  <span class="badge bg-primary" id="revision-filter-selected-count">3 selected</span>
+                </div>
               </div>
+              <div id="revision-filter-list" class="list-group list-group-flush">
+                <label class="list-group-item d-flex gap-2 align-items-center">
+                  <input class="form-check-input flex-shrink-0 revision-filter-checkbox" type="checkbox" value="incorrect" checked onchange="updateRevisionFilterCount()">
+                  <span>Incorrect</span>
+                </label>
+                <label class="list-group-item d-flex gap-2 align-items-center">
+                  <input class="form-check-input flex-shrink-0 revision-filter-checkbox" type="checkbox" value="correct" checked onchange="updateRevisionFilterCount()">
+                  <span>Correct</span>
+                </label>
+                <label class="list-group-item d-flex gap-2 align-items-center">
+                  <input class="form-check-input flex-shrink-0 revision-filter-checkbox" type="checkbox" value="unattempted" checked onchange="updateRevisionFilterCount()">
+                  <span>Unattempted</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="row g-3 mb-3">
               <div class="col-6">
                 <label for="revision-count" class="form-label fw-bold text-secondary small">Number of Questions</label>
                 <select class="form-select form-select-sm" id="revision-count">
@@ -794,16 +810,15 @@
                   <option value="100">100</option>
                 </select>
               </div>
-            </div>
-
-            <div class="mb-3">
-              <label for="revision-time" class="form-label fw-bold text-secondary small">Time Limit (minutes)</label>
-              <select class="form-select form-select-sm" id="revision-time">
-                <option value="30">30 min</option>
-                <option value="60" selected>60 min</option>
-                <option value="90">90 min</option>
-                <option value="120">120 min</option>
-              </select>
+              <div class="col-6">
+                <label for="revision-time" class="form-label fw-bold text-secondary small">Time Limit (minutes)</label>
+                <select class="form-select form-select-sm" id="revision-time">
+                  <option value="30">30 min</option>
+                  <option value="60" selected>60 min</option>
+                  <option value="90">90 min</option>
+                  <option value="120">120 min</option>
+                </select>
+              </div>
             </div>
 
             <div class="d-flex justify-content-between align-items-center mb-2">
