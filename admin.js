@@ -38,13 +38,16 @@ function toggleAdminTheme() {
 
 /* --- Auth & UI Management --- */
 auth.onAuthStateChanged((user) => {
+  const loader = document.getElementById("admin-auth-loader");
+  if (loader) loader.style.display = "none";
+
   if (user) {
     db.collection("admins")
       .doc(user.uid)
       .get()
-      .then(async (doc) => { // Added async
+      .then(async (doc) => {
         if (doc.exists) {
-          showDashboard();
+          showDashboard(user);
           await loadSubjects();
         } else {
           toastr.error("Access denied: this account is not an admin.");
@@ -58,18 +61,28 @@ auth.onAuthStateChanged((user) => {
 });
 
 function showLogin() {
+  const loader = document.getElementById("admin-auth-loader");
+  if (loader) loader.style.display = "none";
   document.getElementById("admin-login-section").style.display = "block";
   document.getElementById("admin-dashboard-section").style.display = "none";
   const logoutBtn = document.getElementById("admin-logout-btn");
   if (logoutBtn) logoutBtn.classList.add("d-none");
+  const emailBadge = document.getElementById("admin-user-email");
+  if (emailBadge) emailBadge.classList.add("d-none");
 }
 
-function showDashboard() {
+function showDashboard(user) {
+  const loader = document.getElementById("admin-auth-loader");
+  if (loader) loader.style.display = "none";
   document.getElementById("admin-login-section").style.display = "none";
   document.getElementById("admin-dashboard-section").style.display = "block";
   const logoutBtn = document.getElementById("admin-logout-btn");
   if (logoutBtn) logoutBtn.classList.remove("d-none");
-  loadAllUserEmails();
+  const emailBadge = document.getElementById("admin-user-email");
+  if (emailBadge && user && user.email) {
+    emailBadge.querySelector("span").textContent = user.email;
+    emailBadge.classList.remove("d-none");
+  }
 }
 
 /**
@@ -212,24 +225,41 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
   }
+
+  const reportsTabBtn = document.getElementById("reports-tab-btn");
+  if (reportsTabBtn) {
+    reportsTabBtn.addEventListener("shown.bs.tab", () => {
+      if (!reportsLoadedOnce) {
+        loadQuestionReports(false);
+      }
+    });
+  }
 });
 
 function toggleAdminPassword() {
   const input = document.getElementById("admin-password");
+  const btn = document.getElementById("admin-toggle-password");
   const icon = document.querySelector("#admin-toggle-password i");
   if (!input || !icon) return;
   if (input.type === "password") {
     input.type = "text";
     icon.className = "bi bi-eye";
+    if (btn) btn.setAttribute("aria-pressed", "true");
   } else {
     input.type = "password";
     icon.className = "bi bi-eye-slash";
+    if (btn) btn.setAttribute("aria-pressed", "false");
   }
 }
 
 document.getElementById("admin-login-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const btn = document.getElementById("admin-login-btn");
+  const errEl = document.getElementById("admin-login-error");
+  if (errEl) {
+    errEl.classList.add("d-none");
+    errEl.textContent = "";
+  }
   btn.disabled = true;
   btn.textContent = "Signing in...";
   auth
@@ -238,6 +268,10 @@ document.getElementById("admin-login-form").addEventListener("submit", (e) => {
       document.getElementById("admin-password").value
     )
     .catch((err) => {
+      if (errEl) {
+        errEl.textContent = err.message;
+        errEl.classList.remove("d-none");
+      }
       toastr.error(err.message);
       btn.disabled = false;
       btn.textContent = "Access Dashboard";
@@ -395,6 +429,12 @@ async function loadTestAnalysis() {
 
     // Re-render all components with fresh data
     renderPalette(questionAccuracies);
+    if ((statsData.totalAttempts || 0) > results.length) {
+      const notice = document.createElement("div");
+      notice.className = "alert alert-info py-2 small mb-3";
+      notice.innerHTML = `<i class="bi bi-info-circle me-1"></i>Per-question option breakdown shows the latest <strong>${results.length}</strong> of <strong>${statsData.totalAttempts}</strong> total attempts.`;
+      container.appendChild(notice);
+    }
     renderTestSummaryKPIs(container, statsData, questionAccuracies);
     renderOptimizedLeaderboard(
       container,
@@ -538,7 +578,7 @@ function renderQuestionAnalysis(container, questions, results, accuracies) {
   const highCount = accuracies.filter(a => a > 70).length;
 
   const header = document.createElement("div");
-  header.className = "d-flex justify-content-between align-items-center mb-4 mt-2 flex-wrap gap-2";
+  header.className = "d-flex justify-content-between align-items-center mb-3 mt-2 flex-wrap gap-2";
   header.innerHTML = `
     <h4 class="fw-bold border-start border-4 border-primary ps-3 mb-0">📊 Discussion Dashboard</h4>
     <div class="d-flex flex-wrap align-items-center gap-2">
@@ -551,8 +591,26 @@ function renderQuestionAnalysis(container, questions, results, accuracies) {
       <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-sort-accuracy" onclick="toggleAccuracySort()">
         <i class="bi bi-sort-numeric-down me-1"></i>Lowest Accuracy First
       </button>
+      <button type="button" class="btn btn-outline-primary btn-sm" onclick="copyHighErrorSummary()">
+        <i class="bi bi-clipboard me-1"></i>Copy High-Error Summary
+      </button>
     </div>`;
   container.appendChild(header);
+
+  const searchBar = document.createElement("div");
+  searchBar.className = "row g-2 mb-4";
+  searchBar.innerHTML = `
+    <div class="col-sm-8">
+      <input type="search" id="discussion-search-input" class="form-control form-control-sm" placeholder="Search question text..." oninput="applyDiscussionFilters()">
+    </div>
+    <div class="col-sm-4">
+      <div class="input-group input-group-sm">
+        <input type="number" id="discussion-jump-input" class="form-control" min="1" max="${questions.length}" placeholder="Jump to Q# (1-${questions.length})">
+        <button class="btn btn-outline-secondary" type="button" onclick="jumpToDiscussionQuestion()">Go</button>
+      </div>
+    </div>
+  `;
+  container.appendChild(searchBar);
 
   const cardsWrapper = document.createElement("div");
   cardsWrapper.id = "questions-cards-wrapper";
@@ -610,17 +668,30 @@ function renderQuestionAnalysis(container, questions, results, accuracies) {
             <div class="admin-opt-progress">
                 <div class="admin-opt-progress-fill ${barColor}" style="width: ${percent}%"></div>
             </div>
-            ${users.length > 0 ? `
-            <div class="d-flex flex-wrap gap-2 mt-2 user-list-container">
-                ${users.map(u => `
-                    <span class="badge user-tag d-flex align-items-center gap-1">
-                        ${u.name} 
-                        <strong style="font-size: 0.65rem; border-left: 1px solid var(--border-color); padding-left: 4px;">
-                            ${u.surety}
-                        </strong>
-                    </span>
-                `).join("")}
-            </div>` : ""}
+            ${users.length > 0 ? (() => {
+              const sureCount = users.filter(u => u.surety === "100%" || u.surety === "75%").length;
+              const guessCount = users.filter(u => u.surety === "0%" || u.surety === "50%").length;
+              const listId = `opt-users-${qIdx}-${oIdx}`;
+              return `
+              <div class="d-flex justify-content-between align-items-center mt-2 flex-wrap gap-1">
+                <small class="text-muted">${sureCount} confident · ${guessCount} unsure/guess</small>
+                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-bs-toggle="collapse" data-bs-target="#${listId}" aria-expanded="false">
+                  Show ${users.length} student${users.length === 1 ? "" : "s"}
+                </button>
+              </div>
+              <div class="collapse mt-2" id="${listId}">
+                <div class="d-flex flex-wrap gap-2 user-list-container">
+                  ${users.map(u => `
+                      <span class="badge user-tag d-flex align-items-center gap-1">
+                          ${u.name}
+                          <strong style="font-size: 0.65rem; border-left: 1px solid var(--border-color); padding-left: 4px;">
+                              ${u.surety}
+                          </strong>
+                      </span>
+                  `).join("")}
+                </div>
+              </div>`;
+            })() : ""}
         </div>`;
     }).join("");
 
@@ -689,6 +760,7 @@ function applyDiscussionFilters() {
   const wrapper = document.getElementById("questions-cards-wrapper");
   if (!wrapper) return;
 
+  const query = (document.getElementById("discussion-search-input")?.value || "").trim().toLowerCase();
   const cards = Array.from(wrapper.querySelectorAll(".admin-q-card"));
   cards.sort((a, b) => {
     if (currentSortMode === "lowest") {
@@ -701,7 +773,8 @@ function applyDiscussionFilters() {
   cards.forEach((card) => {
     const acc = Number(card.dataset.accuracy);
     const qIdx = Number(card.dataset.qindex);
-    const visible = matchesAccuracyBucket(acc, currentAccuracyFilter);
+    const textMatch = !query || (card.textContent || "").toLowerCase().includes(query);
+    const visible = matchesAccuracyBucket(acc, currentAccuracyFilter) && textMatch;
     card.style.display = visible ? "" : "none";
     wrapper.appendChild(card);
 
@@ -709,6 +782,39 @@ function applyDiscussionFilters() {
       paletteItems[qIdx].classList.toggle("dimmed", !visible);
     }
   });
+}
+
+function jumpToDiscussionQuestion() {
+  const input = document.getElementById("discussion-jump-input");
+  const num = parseInt(input?.value, 10);
+  if (isNaN(num) || num < 1) return;
+  const el = document.getElementById(`q-card-${num - 1}`);
+  if (!el) return toastr.warning(`Question ${num} not found.`);
+  if (el.style.display === "none") {
+    const search = document.getElementById("discussion-search-input");
+    if (search) search.value = "";
+    setAccuracyFilter("all");
+  }
+  el.scrollIntoView({ behavior: "smooth" });
+}
+
+function copyHighErrorSummary() {
+  const cards = Array.from(document.querySelectorAll("#questions-cards-wrapper .admin-q-card"));
+  const highErr = cards.filter(c => Number(c.dataset.accuracy) < 40);
+  if (highErr.length === 0) {
+    return toastr.info("No high-error (<40%) questions in this test.");
+  }
+  const lines = highErr.map(c => {
+    const qNum = Number(c.dataset.qindex) + 1;
+    const acc = c.dataset.accuracy;
+    return `Q${qNum} (${acc}% accuracy)`;
+  });
+  const text = `High-Error Questions (<40% accuracy):\n` + lines.join("\n");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => toastr.success("High-error summary copied!"));
+  } else {
+    toastr.info(lines.join(", "));
+  }
 }
 
 function renderOptimizedLeaderboard(container, leaderboardArr, stats) {
@@ -789,6 +895,7 @@ async function searchUserAttempts() {
         let totalScoreSum = 0;
         let bestScore = 0;
         const totalCount = snapshot.size;
+        const subjectsSet = new Set();
 
         snapshot.forEach(doc => {
             const data = doc.data();
@@ -796,25 +903,41 @@ async function searchUserAttempts() {
             const pct = Number(data.scorePercent || 0);
             totalScoreSum += pct;
             if (pct > bestScore) bestScore = pct;
+            if (data.subject) subjectsSet.add(data.subject);
             const scoreBadgeClass = pct >= 70 ? "bg-success" : pct >= 40 ? "bg-warning text-dark" : "bg-danger";
             
             const tr = document.createElement("tr");
+            tr.dataset.subject = data.subject || "";
             tr.innerHTML = `
                 <td><small class="text-muted">${date}</small></td>
-                <td><span class="fw-bold">${data.subject}</span></td>
-                <td>${data.chapterName}</td>
+                <td><span class="fw-bold"></span></td>
+                <td></td>
                 <td><span class="badge ${scoreBadgeClass}">${pct}%</span></td>
                 <td class="text-end">
-                    <button class="btn btn-outline-primary btn-sm me-1" onclick="viewUserAttempt('${doc.id}', '${data.chapterId}', '${data.chapterName}')">
+                    <button type="button" class="btn btn-outline-primary btn-sm me-1 view-attempt-btn">
                         <i class="bi bi-eye"></i> View
                     </button>
-                    <button class="btn btn-outline-danger btn-sm" onclick="deleteAttempt('${doc.id}', '${data.chapterName}')">
+                    <button type="button" class="btn btn-outline-danger btn-sm delete-attempt-btn">
                         <i class="bi bi-trash"></i> Delete
                     </button>
                 </td>
             `;
+            tr.children[1].querySelector("span").textContent = data.subject || "—";
+            tr.children[2].textContent = data.chapterName || "—";
+            tr.querySelector(".view-attempt-btn").addEventListener("click", () => {
+              viewUserAttempt(doc.id, data.chapterId, data.chapterName || "Test");
+            });
+            tr.querySelector(".delete-attempt-btn").addEventListener("click", () => {
+              deleteAttempt(doc.id, data.chapterName || "Test", email, `${pct}%`, date);
+            });
             tbody.appendChild(tr);
         });
+
+        const subjFilter = document.getElementById("user-attempt-subject-filter");
+        if (subjFilter) {
+          subjFilter.innerHTML = '<option value="all">All Subjects</option>' +
+            Array.from(subjectsSet).sort().map(s => `<option value="${s}">${s}</option>`).join("");
+        }
 
         if (summaryStrip) {
             const avgScore = (totalScoreSum / totalCount).toFixed(1);
@@ -832,14 +955,29 @@ async function searchUserAttempts() {
     }
 }
 
+function filterUserAttemptsTable() {
+  const subj = document.getElementById("user-attempt-subject-filter")?.value || "all";
+  document.querySelectorAll("#user-attempts-body tr").forEach((tr) => {
+    if (!tr.dataset.subject && tr.children.length < 2) return;
+    tr.style.display = subj === "all" || tr.dataset.subject === subj ? "" : "none";
+  });
+}
+
 /**
  * Deletes a specific result document from Firestore
  */
 let pendingDelete = null;
 
-function deleteAttempt(docId, testName) {
+function deleteAttempt(docId, testName, userEmail = "—", scoreStr = "—", dateStr = "—") {
     pendingDelete = { docId, testName };
-    document.getElementById("delete-confirm-test").textContent = testName;
+    const uEl = document.getElementById("delete-confirm-user");
+    const tEl = document.getElementById("delete-confirm-test");
+    const sEl = document.getElementById("delete-confirm-score");
+    const dEl = document.getElementById("delete-confirm-date");
+    if (uEl) uEl.textContent = userEmail;
+    if (tEl) tEl.textContent = testName;
+    if (sEl) sEl.textContent = scoreStr;
+    if (dEl) dEl.textContent = dateStr;
     const modal = bootstrap.Modal.getOrCreateInstance(
       document.getElementById("delete-confirm-modal")
     );
@@ -1000,7 +1138,7 @@ async function viewUserAttempt(docId, chapterId, chapterName) {
         questions.forEach((q, index) => {
             const correctIndex = getCorrectIndex(q);
             const uAns = userAnswers[index];
-            const attempted = uAns !== undefined;
+            const attempted = isValidAnswer(uAns);
             const isCorrect = attempted && uAns.answer === correctIndex;
 
             if (!attempted) {
@@ -1128,7 +1266,7 @@ async function viewUserAttempt(docId, chapterId, chapterName) {
         questions.forEach((q, index) => {
             const correctIndex = getCorrectIndex(q);
             const uAns = userAnswers[index];
-            const attempted = uAns !== undefined;
+            const attempted = isValidAnswer(uAns);
             const isCorrect = attempted && uAns.answer === correctIndex;
 
             let statusBadge = '';
@@ -1147,7 +1285,9 @@ async function viewUserAttempt(docId, chapterId, chapterName) {
                 statusClass = 'incorrect';
             }
 
-            const suretyLabel = attempted && uAns.surety !== undefined ? `<span class="badge bg-info text-dark ms-2">Confidence: ${uAns.surety}%</span>` : '';
+            const suretyLabel = uAns && uAns.surety !== undefined ? `<span class="badge bg-info text-dark ms-2">Confidence: ${uAns.surety}%</span>` : '';
+            const timeSec = resultData.questionTimeSpent ? Math.round(resultData.questionTimeSpent[index] || 0) : 0;
+            const timeLabel = timeSec > 0 ? `<span class="badge bg-secondary-subtle text-secondary border ms-1">${timeSec}s</span>` : '';
             const subjDataAttr = q.subject ? `data-subj="${q.subject.trim()}"` : '';
 
             html += `
@@ -1155,7 +1295,7 @@ async function viewUserAttempt(docId, chapterId, chapterName) {
                     <div class="card-body">
                         <div class="d-flex justify-content-between align-items-start mb-2">
                             <h6 class="fw-bold text-secondary mb-0">Question ${index + 1}</h6>
-                            <div>${statusBadge}${suretyLabel}</div>
+                            <div>${statusBadge}${suretyLabel}${timeLabel}</div>
                         </div>
                                 <div class="mb-3 lead" style="font-size: 1.1rem;">${TextFormatter.formatQuestionText(q.text || q.question || 'Missing question text')}</div>
                         <div class="options-container ps-3">
@@ -1172,7 +1312,7 @@ async function viewUserAttempt(docId, chapterId, chapterName) {
                     optClass += " bg-danger text-white border-danger";
                     icon = '<i class="bi bi-x-circle-fill me-2"></i>';
                 } else {
-                    optClass += " bg-white text-dark";
+                    optClass += " admin-opt-box";
                     icon = '<i class="bi bi-circle me-2 text-muted"></i>';
                 }
 
@@ -1233,4 +1373,122 @@ function filterAdminQuestions(statusOverride) {
             card.classList.add('d-none');
         }
     });
+}
+
+/* =========================================
+   REPORTED QUESTIONS QUEUE
+   ========================================= */
+let cachedReports = [];
+let reportsLoadedOnce = false;
+let currentReportFilter = "open";
+
+async function loadQuestionReports(force = false) {
+  const container = document.getElementById("question-reports-list");
+  if (!container) return;
+  if (reportsLoadedOnce && !force) {
+    renderQuestionReports();
+    return;
+  }
+
+  container.innerHTML = '<div class="text-center py-4"><div class="spinner-border spinner-border-sm text-primary"></div> Loading reported questions...</div>';
+  try {
+    const snap = await db.collection("question_reports").orderBy("timestamp", "desc").limit(200).get();
+    cachedReports = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    reportsLoadedOnce = true;
+    renderQuestionReports();
+  } catch (err) {
+    console.error("Failed to load reports:", err);
+    container.innerHTML = '<div class="alert alert-danger">Failed to load reported questions.</div>';
+  }
+}
+
+function setReportFilter(filter) {
+  currentReportFilter = filter;
+  document.querySelectorAll("[data-report-filter]").forEach(btn => {
+    btn.classList.toggle("active", btn.getAttribute("data-report-filter") === filter);
+  });
+  renderQuestionReports();
+}
+
+function renderQuestionReports() {
+  const container = document.getElementById("question-reports-list");
+  if (!container) return;
+
+  const openCount = cachedReports.filter(r => r.status !== "resolved").length;
+  const badge = document.getElementById("reports-open-badge");
+  if (badge) {
+    badge.textContent = openCount;
+    badge.classList.toggle("d-none", openCount === 0);
+  }
+
+  const filtered = cachedReports.filter(r => {
+    const isResolved = r.status === "resolved";
+    if (currentReportFilter === "open") return !isResolved;
+    if (currentReportFilter === "resolved") return isResolved;
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = `<div class="text-center py-4 text-muted">No ${currentReportFilter === "all" ? "" : currentReportFilter + " "}reported questions.</div>`;
+    return;
+  }
+
+  container.innerHTML = "";
+  filtered.forEach(r => {
+    const isResolved = r.status === "resolved";
+    const dt = r.timestamp?.toDate ? r.timestamp.toDate().toLocaleString() : "—";
+    const card = document.createElement("div");
+    card.className = `card mb-3 border-0 shadow-sm border-start border-4 ${isResolved ? "border-success" : "border-danger"}`;
+    card.innerHTML = `
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
+          <div>
+            <span class="badge ${isResolved ? "bg-success" : "bg-danger"} me-1">${isResolved ? "Resolved" : "Open"}</span>
+            <span class="fw-bold small">${r.chapterId || "Unknown Test"}</span>
+            <span class="text-muted small ms-1">· Q${typeof r.questionIndex === "number" ? r.questionIndex + 1 : "?"}</span>
+          </div>
+          <small class="text-muted">${r.userEmail || "guest"} · ${dt}</small>
+        </div>
+        <p class="small mb-3"></p>
+        <div class="d-flex gap-2">
+          <button type="button" class="btn btn-sm ${isResolved ? "btn-outline-secondary" : "btn-outline-success"} toggle-report-btn">
+            <i class="bi ${isResolved ? "bi-arrow-counterclockwise" : "bi-check-lg"} me-1"></i>${isResolved ? "Reopen" : "Mark Resolved"}
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-danger delete-report-btn">
+            <i class="bi bi-trash me-1"></i>Delete
+          </button>
+        </div>
+      </div>
+    `;
+    card.querySelector("p").textContent = r.questionText || "(No question text)";
+    card.querySelector(".toggle-report-btn").addEventListener("click", () => toggleReportStatus(r.id, r.status));
+    card.querySelector(".delete-report-btn").addEventListener("click", () => deleteQuestionReport(r.id));
+    container.appendChild(card);
+  });
+}
+
+async function toggleReportStatus(docId, currentStatus) {
+  const nextStatus = currentStatus === "resolved" ? "open" : "resolved";
+  try {
+    await db.collection("question_reports").doc(docId).update({ status: nextStatus });
+    const item = cachedReports.find(r => r.id === docId);
+    if (item) item.status = nextStatus;
+    renderQuestionReports();
+    toastr.success(nextStatus === "resolved" ? "Marked as resolved." : "Reopened report.");
+  } catch (err) {
+    console.error("Failed to update report:", err);
+    toastr.error("Failed to update report status.");
+  }
+}
+
+async function deleteQuestionReport(docId) {
+  try {
+    await db.collection("question_reports").doc(docId).delete();
+    cachedReports = cachedReports.filter(r => r.id !== docId);
+    renderQuestionReports();
+    toastr.success("Report deleted.");
+  } catch (err) {
+    console.error("Failed to delete report:", err);
+    toastr.error("Failed to delete report.");
+  }
 }

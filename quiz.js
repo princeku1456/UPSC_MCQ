@@ -816,6 +816,12 @@ function setQuizMode(mode) {
     const practiceBtn = document.getElementById("mode-practice-btn");
     if (examBtn) examBtn.classList.toggle("active", mode === "exam");
     if (practiceBtn) practiceBtn.classList.toggle("active", mode === "practice");
+    const pauseRule = document.getElementById("rules-pause-text");
+    if (pauseRule) {
+        pauseRule.innerHTML = mode === "practice"
+            ? 'Unlimited pauses allowed in <strong>Practice</strong> mode.'
+            : `You can pause up to <span id="rules-pause" class="fw-bold">${MARKING_SCHEME.maxPauses}</span> times.`;
+    }
 }
 
 function updateStartModal(numQuestions, savedTime, resumeInfo = null) {
@@ -2196,7 +2202,14 @@ function toggleTimer() {
     }
     toastr.info("Timer Paused");
   } else {
-    btn.innerHTML = '<i class="bi bi-pause-fill"></i> Pause';
+    const pausesLeft =
+      quizMode === "exam" && typeof pauseCount !== "undefined"
+        ? Math.max(0, MARKING_SCHEME.maxPauses - pauseCount)
+        : null;
+    btn.innerHTML =
+      pausesLeft !== null
+        ? `<i class="bi bi-pause-fill"></i> Pause (${pausesLeft} left)`
+        : '<i class="bi bi-pause-fill"></i> Pause';
     btn.classList.replace("btn-primary-custom", "btn-secondary-custom");
     if (mobileBtn)
       mobileBtn.innerHTML = '<i class="bi bi-pause-fill"></i>';
@@ -2210,6 +2223,11 @@ function toggleTimer() {
 }
 
 function renderQuizLayout(title) {
+  const quizBackBtn = document.getElementById("quiz-back-btn");
+  if (quizBackBtn) quizBackBtn.textContent = "← Exit";
+  const mobilePauseBtn = document.getElementById("mobile-pause-btn");
+  if (mobilePauseBtn) mobilePauseBtn.classList.remove("d-none");
+
   document.getElementById("quiz-content").innerHTML = `
         <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
             <h4 class="fw-bold text-primary m-0">${title}</h4>
@@ -2244,7 +2262,7 @@ function renderQuizLayout(title) {
         <span class="timer-label">Time Remaining</span>
         <div id="timer-display" class="timer-value" role="timer" aria-label="Time remaining">00:00</div>
         <button id="timer-pause-btn" class="btn btn-sm btn-secondary-custom fw-bold mt-3" onclick="toggleTimer()" type="button">
-            <i class="bi bi-pause-fill"></i> Pause
+            <i class="bi bi-pause-fill"></i> ${quizMode === "exam" ? `Pause (${MARKING_SCHEME.maxPauses} left)` : "Pause"}
         </button>
     </div>
     <div id="nav-container" class="nav-grid"></div>
@@ -2862,6 +2880,8 @@ function submitAll(forceSubmit = false) {
     const el = document.getElementById(id);
     if (el) el.style.display = "none";
   });
+  const quizBackBtn = document.getElementById("quiz-back-btn");
+  if (quizBackBtn) quizBackBtn.textContent = "← Back to Dashboard";
   document.querySelectorAll(".quiz-action-row, .keyboard-hint").forEach((el) => {
     el.style.display = "none";
   });

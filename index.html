@@ -550,6 +550,32 @@
             </div>
           </div>
         </div>
+
+        <!-- Recent Attempts (1-Click Review) -->
+        <div id="dashboard-recent-attempts" class="dash-surface-card d-none">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+            <h6 class="fw-bold text-primary mb-0">
+              <i class="bi bi-clock-history me-1"></i>Recent Test Attempts
+            </h6>
+            <button type="button" class="btn btn-outline-primary btn-sm" onclick="showTestSelection()">
+              View All Tests <i class="bi bi-arrow-right ms-1"></i>
+            </button>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>Test</th>
+                  <th>Subject</th>
+                  <th>Score</th>
+                  <th>Date</th>
+                  <th class="text-end">Action</th>
+                </tr>
+              </thead>
+              <tbody id="recent-attempts-body"></tbody>
+            </table>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -712,8 +738,8 @@
                   each answer — it powers your analytics, not your score.
                 </li>
                 <li>
-                  Timer auto-submits when time ends. You can pause up to
-                  <span id="rules-pause" class="fw-bold">3</span> times.
+                  Timer auto-submits when time ends.
+                  <span id="rules-pause-text">You can pause up to <span id="rules-pause" class="fw-bold">3</span> times.</span>
                 </li>
                 <li>Progress is auto-saved; you can resume later.</li>
               </ul>
@@ -936,6 +962,61 @@
               onclick="submitAll(true)"
             >
               Submit test
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Practice Finish Confirmation Modal -->
+    <div
+      class="modal fade"
+      id="practiceSubmitModal"
+      tabindex="-1"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+          <div class="modal-header border-0 bg-light rounded-top-4">
+            <h5 class="modal-title fw-bold text-primary">Finish Practice Session?</h5>
+            <button
+              type="button"
+              class="btn-close"
+              data-bs-dismiss="modal"
+              aria-label="Close"
+            ></button>
+          </div>
+          <div class="modal-body p-4">
+            <div class="row g-3 text-center mb-3">
+              <div class="col-4">
+                <div class="p-3 bg-light rounded-3 border">
+                  <small class="d-block text-muted text-uppercase fw-bold">Answered</small>
+                  <h4 class="fw-bold text-success mb-0" id="practice-summary-answered">0</h4>
+                </div>
+              </div>
+              <div class="col-4">
+                <div class="p-3 bg-light rounded-3 border">
+                  <small class="d-block text-muted text-uppercase fw-bold">Skipped</small>
+                  <h4 class="fw-bold text-secondary mb-0" id="practice-summary-skipped">0</h4>
+                </div>
+              </div>
+              <div class="col-4">
+                <div class="p-3 bg-light rounded-3 border">
+                  <small class="d-block text-muted text-uppercase fw-bold">Marked</small>
+                  <h4 class="fw-bold text-primary mb-0" id="practice-summary-marked">0</h4>
+                </div>
+              </div>
+            </div>
+            <p class="text-muted small mb-0 text-center">
+              Your score and accuracy will be saved to your Practice Analysis.
+            </p>
+          </div>
+          <div class="modal-footer border-0 justify-content-center pb-4">
+            <button type="button" class="btn btn-primary-custom px-4" data-bs-dismiss="modal">
+              Keep Practicing
+            </button>
+            <button type="button" class="btn btn-success-custom px-5 shadow" onclick="submitPractice(true)">
+              Finish Practice
             </button>
           </div>
         </div>
