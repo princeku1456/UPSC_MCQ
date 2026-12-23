@@ -73,60 +73,146 @@ function showDashboard() {
 }
 
 /**
- * Fetches all unique user emails to populate the search datalist
+ * Fetches all unique user emails from results, chapter_stats leaderboards,
+ * and practiceResult to populate the Manage User Attempts dropdown.
  */
+function initUserSearchSelect2(totalCount) {
+  const select = document.getElementById("user-search-email");
+  if (!select) return;
+  const $select = $(select);
+  if ($select.hasClass("select2-hidden-accessible")) {
+    $select.select2("destroy");
+  }
+  $select.select2({
+    theme: "bootstrap-5",
+    placeholder: `Select a User Email (${totalCount} found)...`,
+    allowClear: true,
+    tags: true,
+    width: "100%",
+  });
+
+  $select.off("select2:select.adminSearch").on("select2:select.adminSearch", () => {
+    searchUserAttempts();
+  });
+  $select.off("select2:clear.adminSearch").on("select2:clear.adminSearch", () => {
+    const container = document.getElementById("user-attempts-container");
+    if (container) container.style.display = "none";
+  });
+}
+
+let cachedUserEmailCount = 0;
+
 async function loadAllUserEmails() {
   try {
-    const snapshot = await db.collection("results").get();
-    const emails = new Set();
+    const [usersRes, resultsRes, statsRes, practiceRes, reportsRes] = await Promise.allSettled([
+      db.collection("users").get(),
+      db.collection("results").get(),
+      db.collection("chapter_stats").get(),
+      db.collection("practiceResult").get(),
+      db.collection("question_reports").get(),
+    ]);
 
-    snapshot.forEach(doc => {
-      const data = doc.data();
-      if (data.userEmail && data.userEmail !== "guest") {
-        emails.add(data.userEmail.toLowerCase());
+    if (usersRes.status === "rejected") {
+      console.warn("Failed to load users collection:", usersRes.reason);
+    }
+
+    if (resultsRes.status === "rejected") {
+      console.warn("Failed to load results for user dropdown:", resultsRes.reason);
+      toastr.warning("Could not load all user emails from results.");
+    }
+    if (statsRes.status === "rejected") {
+      console.warn("Failed to load chapter_stats for user dropdown:", statsRes.reason);
+    }
+    if (practiceRes.status === "rejected") {
+      console.warn("Failed to load practiceResult for user dropdown:", practiceRes.reason);
+    }
+    if (reportsRes.status === "rejected") {
+      console.warn("Failed to load question_reports for user dropdown:", reportsRes.reason);
+    }
+
+    // Map lowercase -> original email so deduplication is case-insensitive
+    // while Firestore == queries still match exact stored casing.
+    const emailMap = new Map();
+    const addEmail = (raw) => {
+      if (!raw || typeof raw !== "string") return;
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed.toLowerCase() === "guest") return;
+      const lower = trimmed.toLowerCase();
+      if (!emailMap.has(lower)) {
+        emailMap.set(lower, trimmed);
       }
-    });
+    };
+
+    if (usersRes.status === "fulfilled") {
+      usersRes.value.forEach((doc) => {
+        const d = doc.data();
+        addEmail(d?.email || d?.userEmail);
+      });
+    }
+    if (resultsRes.status === "fulfilled") {
+      resultsRes.value.forEach((doc) => {
+        const d = doc.data();
+        addEmail(d?.userEmail || d?.email);
+      });
+    }
+    if (statsRes.status === "fulfilled") {
+      statsRes.value.forEach((doc) => {
+        const lb = doc.data()?.leaderboard;
+        if (Array.isArray(lb)) {
+          lb.forEach((entry) => addEmail(entry?.userEmail || entry?.email));
+        }
+      });
+    }
+    if (practiceRes.status === "fulfilled") {
+      practiceRes.value.forEach((doc) => {
+        const d = doc.data();
+        addEmail(d?.userEmail || d?.email);
+      });
+    }
+    if (reportsRes.status === "fulfilled") {
+      reportsRes.value.forEach((doc) => {
+        const d = doc.data();
+        addEmail(d?.userEmail || d?.email);
+      });
+    }
 
     const select = document.getElementById("user-search-email");
     if (!select) return;
 
-    // Keep the first default option
-    select.innerHTML = '<option value="" disabled selected>Select a User Email...</option>';
-    const sortedEmails = Array.from(emails).sort();
+    const sortedEntries = Array.from(emailMap.entries()).sort((a, b) =>
+      a[0].localeCompare(b[0])
+    );
+    cachedUserEmailCount = sortedEntries.length;
+
+    select.innerHTML = `<option value=""></option>`;
 
     const fragment = document.createDocumentFragment();
-    sortedEmails.forEach(email => {
+    sortedEntries.forEach(([lower, original]) => {
       const option = document.createElement("option");
-      option.value = email;
-      option.textContent = email;
+      option.value = original;
+      option.textContent = lower;
       fragment.appendChild(option);
     });
 
     select.appendChild(fragment);
-
-    // Initialize Select2 after populating
-    const $select = $(select);
-    if ($select.hasClass("select2-hidden-accessible")) {
-      $select.select2("destroy");
-    }
-    $select.select2({
-      theme: 'bootstrap-5',
-      placeholder: "Select a User Email...",
-      allowClear: true,
-      width: '100%'
-    });
-
-    $select.off("select2:select.adminSearch").on("select2:select.adminSearch", () => {
-      searchUserAttempts();
-    });
-    $select.off("select2:clear.adminSearch").on("select2:clear.adminSearch", () => {
-      const container = document.getElementById("user-attempts-container");
-      if (container) container.style.display = "none";
-    });
+    initUserSearchSelect2(cachedUserEmailCount);
   } catch (error) {
     console.error("Error loading user emails:", error);
   }
 }
+
+document.addEventListener("DOMContentLoaded", () => {
+  const usersTabBtn = document.getElementById("users-tab-btn");
+  if (usersTabBtn) {
+    usersTabBtn.addEventListener("shown.bs.tab", () => {
+      if (cachedUserEmailCount === 0) {
+        loadAllUserEmails();
+      } else {
+        initUserSearchSelect2(cachedUserEmailCount);
+      }
+    });
+  }
+});
 
 function toggleAdminPassword() {
   const input = document.getElementById("admin-password");
@@ -666,7 +752,7 @@ function renderOptimizedLeaderboard(container, leaderboardArr, stats) {
  * Fetches all test attempts for a specific user email
  */
 async function searchUserAttempts() {
-    const email = document.getElementById("user-search-email").value.trim().toLowerCase();
+    const email = document.getElementById("user-search-email").value.trim();
     const container = document.getElementById("user-attempts-container");
     const tbody = document.getElementById("user-attempts-body");
     const displayEmail = document.getElementById("display-search-email");
@@ -682,10 +768,17 @@ async function searchUserAttempts() {
     displayEmail.textContent = email;
 
     try {
-        const snapshot = await db.collection("results")
+        let snapshot = await db.collection("results")
             .where("userEmail", "==", email)
             .orderBy("timestamp", "desc")
             .get();
+
+        if (snapshot.empty && email !== email.toLowerCase()) {
+            snapshot = await db.collection("results")
+                .where("userEmail", "==", email.toLowerCase())
+                .orderBy("timestamp", "desc")
+                .get();
+        }
 
         if (snapshot.empty) {
             tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4">No attempts found for this user.</td></tr>';
