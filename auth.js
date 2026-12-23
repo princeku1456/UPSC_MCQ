@@ -142,6 +142,20 @@ auth.onAuthStateChanged((user) => {
           return;
         }
         currentUser = freshUser;
+        if (freshUser && freshUser.email) {
+          db.collection("users")
+            .doc(freshUser.uid)
+            .set(
+              {
+                uid: freshUser.uid,
+                email: freshUser.email,
+                displayName: freshUser.displayName || "",
+                lastLogin: firebase.firestore.FieldValue.serverTimestamp(),
+              },
+              { merge: true }
+            )
+            .catch((e) => console.warn("User profile sync skipped:", e.message));
+        }
         updateUIForLogin();
         showDashboard();
         performMorningSync();
