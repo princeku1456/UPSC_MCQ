@@ -47,16 +47,17 @@ async function loadUserDashboard(forceRefresh = false) {
  * Useful for theme changes.
  */
 function refreshDashboardChartsOnly() {
-    if (!userHistory || userHistory.length === 0) return;
+    const chartData = currentDashboardMode === 'quiz' ? userHistory : practiceHistory;
+    if (!chartData || chartData.length === 0) return;
 
     // Refresh Performance Chart
     if (performanceChartInstance) {
-        renderPerformanceChart(userHistory);
+        renderPerformanceChart(chartData);
     }
 
     // Refresh Global Confidence Chart
     if (globalConfidenceChartInstance) {
-         const { confValues, confStats } = calculateConfidenceStats(userHistory);
+         const { confValues, confStats } = calculateConfidenceStats(chartData);
          renderGlobalConfidenceChart(confValues, confStats);
     }
 }
@@ -380,6 +381,55 @@ function renderDashboardUI() {
 
   // Concept Gap Analysis (Cumulative, but practically only Quizzes contribute due to missing global stats for Practice)
   updateConceptGapStat(combinedHistory);
+  renderRecentAttempts();
+}
+
+function renderRecentAttempts() {
+  const card = document.getElementById("dashboard-recent-attempts");
+  const tbody = document.getElementById("recent-attempts-body");
+  if (!card || !tbody) return;
+
+  if (!userHistory || userHistory.length === 0) {
+    card.classList.add("d-none");
+    return;
+  }
+
+  const sorted = [...userHistory].sort((a, b) => {
+    const tA = a.timestamp?.toDate ? a.timestamp.toDate().getTime() : new Date(a.timestamp || 0).getTime();
+    const tB = b.timestamp?.toDate ? b.timestamp.toDate().getTime() : new Date(b.timestamp || 0).getTime();
+    return tB - tA;
+  });
+
+  const recent = sorted.slice(0, 5);
+  tbody.innerHTML = "";
+
+  recent.forEach((res) => {
+    const tr = document.createElement("tr");
+    const pct = Number(res.scorePercent || 0);
+    const badgeClass = pct >= 70 ? "bg-success" : pct >= 40 ? "bg-warning text-dark" : "bg-danger";
+    const dt = res.timestamp?.toDate ? res.timestamp.toDate() : new Date(res.timestamp || 0);
+    const dateStr = isNaN(dt.getTime()) ? "—" : dt.toLocaleDateString();
+
+    tr.innerHTML = `
+      <td class="fw-semibold"></td>
+      <td><span class="text-muted small"></span></td>
+      <td><span class="badge ${badgeClass}">${pct}%</span></td>
+      <td><small class="text-muted">${dateStr}</small></td>
+      <td class="text-end">
+        <button type="button" class="btn btn-outline-primary btn-sm">
+          <i class="bi bi-eye me-1"></i>Review
+        </button>
+      </td>
+    `;
+    tr.children[0].textContent = res.chapterName || "Test";
+    tr.children[1].querySelector("span").textContent = res.subject || "—";
+    tr.querySelector("button").addEventListener("click", () => {
+      if (typeof reviewTest === "function") reviewTest(res, "dashboard");
+    });
+    tbody.appendChild(tr);
+  });
+
+  card.classList.remove("d-none");
 }
 
 /**

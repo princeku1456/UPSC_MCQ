@@ -17,10 +17,17 @@ const practiceDataCache = {};
 function startPracticeTimer(limit) {
   if (currentQuizTimer) currentQuizTimer.stop();
 
-  let timeLeft = Math.floor(limit * 1.5 * 60); // 2.5 minutes per question
+  let timeLeft = Math.floor(limit * 1.5 * 60); // 1.5 minutes per question
   
   currentQuizTimer = new QuizTimer("timer-display",
-    null, // No per-tick action needed for practice mode persistence yet
+    (remaining) => {
+      const mobileTimer = document.getElementById("mobile-timer");
+      if (mobileTimer) {
+        const mins = Math.floor(remaining / 60);
+        const secs = remaining % 60;
+        mobileTimer.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+      }
+    },
     () => {
         toastr.warning("Time's up! Finishing practice session...");
         submitPractice(true);
@@ -360,31 +367,62 @@ async function loadPracticeQuiz(subject, chapters, limit) {
 }
 
 function setupPracticeLayout() {
+  const quizBackBtn = document.getElementById("quiz-back-btn");
+  if (quizBackBtn) quizBackBtn.textContent = "← Exit";
+  const mobilePauseBtn = document.getElementById("mobile-pause-btn");
+  if (mobilePauseBtn) mobilePauseBtn.classList.add("d-none");
+
   document.getElementById("quiz-content").innerHTML = `
-        <div class="d-flex justify-content-between align-items-center mb-4">
+        <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
             <h4 class="fw-bold text-info m-0">${practiceChapter}</h4>
-            <button id="practice-mark-review-btn" class="btn btn-sm shadow-sm" onclick="togglePracticeMarkForReview()" title="Mark for Review" style="width:38px;height:38px;padding:0;font-size:1.15rem;color:#b45309;border:1.5px solid #b45309;background:transparent;display:inline-flex;align-items:center;justify-content:center;clip-path:polygon(50% 0%,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%);border-radius:0;">
-                <i class="bi bi-star"></i>
+            <button id="practice-mark-review-btn" class="btn btn-mark-review" onclick="togglePracticeMarkForReview()" type="button" aria-pressed="false" title="Mark for review">
+                <i class="bi bi-bookmark"></i>
+                <span id="practice-mark-label">Mark for review</span>
             </button>
         </div>
         <div id="practice-result-summary" class="mb-4"></div>
         <div id="practice-question-container"></div>
-        <div class="d-flex justify-content-between mt-4">
+        <div class="quiz-action-row d-flex justify-content-between align-items-center mt-4 gap-2">
             <button class="btn btn-secondary-custom px-4" onclick="navPractice(-1)">Previous</button>
+            <div class="quiz-action-spacer"></div>
             <button class="btn btn-outline-secondary px-4" id="practice-clear-btn" onclick="clearPracticeSelection()">Clear</button>
-            <button class="btn btn-secondary-custom px-4" onclick="navPractice(1)">Next</button>
+            <button class="btn btn-primary-custom px-4" onclick="navPractice(1)">Next</button>
+        </div>
+        <div class="keyboard-hint small text-muted mt-2 text-center d-none d-md-block">
+            <i class="bi bi-keyboard me-1"></i>1–4 / A–D answer · N/P navigate · M mark
         </div>
     `;
 
+  const legendHtml = typeof paletteLegendHTML === "function" ? paletteLegendHTML() : "";
   document.getElementById("quiz-nav").innerHTML = `
         <div class="nav-header">Question Palette</div>
         <div class="timer-container shadow-sm border-info">
             <span class="timer-label">Time Remaining</span>
-            <div id="timer-display" class="timer-value">00:00</div>
+            <div id="timer-display" class="timer-value" role="timer" aria-label="Time remaining">00:00</div>
         </div>
         <div id="practice-nav-container" class="nav-grid"></div>
-        <button id="practice-submit-btn" class="btn btn-secondary-custom w-100 mt-4 rounded-pill py-2 fw-bold text-white" onclick="submitPractice()">Finish Practice</button>
+        ${legendHtml}
+        <button id="practice-submit-btn" class="btn btn-success-custom w-100 mt-4 py-2 fw-bold" onclick="submitPractice()">Finish Practice</button>
     `;
+
+  const mobileLegend = document.getElementById("mobile-palette-legend");
+  if (mobileLegend) mobileLegend.innerHTML = legendHtml;
+}
+
+function updatePracticePaletteCounters() {
+  let answered = 0;
+  let marked = 0;
+  practiceQuizData.forEach((_, i) => {
+    const uAns = practiceUserAnswers[i];
+    if (typeof isValidAnswer === "function" ? isValidAnswer(uAns) : (uAns && uAns.answer !== undefined && uAns.answer !== -1)) {
+      answered++;
+    }
+    if (practiceMarkedForReview[i]) marked++;
+  });
+  const left = practiceQuizData.length - answered;
+  document.querySelectorAll(".palette-counters").forEach((el) => {
+    el.textContent = `${answered} answered · ${marked} marked · ${left} left`;
+  });
 }
 
 function renderPracticeQuestion() {
@@ -392,24 +430,22 @@ function renderPracticeQuestion() {
   const q = practiceQuizData[practiceCurrentIndex];
   const cIdx = getCorrectIndex(q);
 
+  const mobileQLabel = document.getElementById("mobile-q-label");
+  if (mobileQLabel) {
+    mobileQLabel.textContent = `Q${practiceCurrentIndex + 1} / ${practiceQuizData.length}`;
+  }
+
   const markBtn = document.getElementById("practice-mark-review-btn");
+  const markLabel = document.getElementById("practice-mark-label");
   if (markBtn) {
-    if (practiceMarkedForReview[practiceCurrentIndex]) {
-      markBtn.innerHTML = `<i class="bi bi-star-fill"></i>`;
-      markBtn.title = "Unmark Review";
-      markBtn.style.backgroundColor = "#b45309";
-      markBtn.style.color = "#ffffff";
-      markBtn.style.border = "none";
-    } else {
-      markBtn.innerHTML = `<i class="bi bi-star"></i>`;
-      markBtn.title = "Mark for Review";
-      markBtn.style.backgroundColor = "transparent";
-      markBtn.style.color = "#b45309";
-      markBtn.style.border = "1.5px solid #b45309";
-    }
+    const isMarked = !!practiceMarkedForReview[practiceCurrentIndex];
+    markBtn.classList.toggle("marked", isMarked);
+    markBtn.setAttribute("aria-pressed", isMarked ? "true" : "false");
+    markBtn.title = isMarked ? "Unmark for review" : "Mark for review";
+    const icon = markBtn.querySelector("i");
+    if (icon) icon.className = isMarked ? "bi bi-bookmark-fill" : "bi bi-bookmark";
+    if (markLabel) markLabel.textContent = isMarked ? "Marked for review" : "Mark for review";
     markBtn.style.display = practiceSubmitted ? "none" : "inline-flex";
-    markBtn.style.alignItems = "center";
-    markBtn.style.justifyContent = "center";
   }
 
   const currentSurety = practiceUserAnswers[practiceCurrentIndex]?.surety;
@@ -443,10 +479,16 @@ function renderPracticeQuestion() {
       : null;
   const isAnswered = answeredIdx !== null;
 
+  const clearBtn = document.getElementById("practice-clear-btn");
+  if (clearBtn) {
+    clearBtn.disabled = practiceSubmitted || isAnswered;
+  }
+
   q.options.forEach((opt, idx) => {
     const label = document.createElement("label");
     label.className = "option shadow-sm";
     const isSelected = isAnswered && answeredIdx === idx;
+    if (isSelected) label.classList.add("selected");
 
     // Reveal answers on submit OR immediately after answering in Practice Mode
     if (practiceSubmitted || isAnswered) {
@@ -454,7 +496,11 @@ function renderPracticeQuestion() {
       if (isSelected && idx !== cIdx) label.classList.add("incorrect");
     }
 
-    label.innerHTML = `<input type="radio" name="pQ" value="${idx}" ${isSelected ? "checked" : ""} ${practiceSubmitted || isAnswered ? "disabled" : ""}><span>${opt}</span>`;
+    const formattedOpt =
+      typeof TextFormatter !== "undefined" && TextFormatter.formatQuestionText
+        ? TextFormatter.formatQuestionText(opt)
+        : opt;
+    label.innerHTML = `<input type="radio" name="pQ" value="${idx}" ${isSelected ? "checked" : ""} ${practiceSubmitted || isAnswered ? "disabled" : ""}><span>${formattedOpt}</span>`;
 
     if (!practiceSubmitted && !isAnswered) {
       label.querySelector("input").onchange = () => {
@@ -490,14 +536,16 @@ function renderPracticeQuestion() {
   if ((practiceSubmitted || isAnswered) && q.explanation) {
     const exp = document.createElement("div");
     exp.className = "explanation-box shadow-sm mt-3 animate-fade-in";
-    exp.innerHTML = `<strong>Explanation:</strong> <br>${q.explanation}`;
+    const safeExp = typeof sanitizeHTML === "function" ? sanitizeHTML(q.explanation) : q.explanation;
+    exp.innerHTML = `<strong>Explanation:</strong> <br>${safeExp}`;
     container.appendChild(exp);
   }
 }
 function updatePracticeNavHighlights() {
   document
-    .querySelectorAll("#practice-nav-container .nav-item")
-    .forEach((item, i) => {
+    .querySelectorAll("#practice-nav-container .nav-item, #mobile-nav-container .nav-item")
+    .forEach((item) => {
+      const i = parseInt(item.dataset.qindex, 10);
       item.className = "nav-item shadow-sm";
       if (i === practiceCurrentIndex) item.classList.add("active");
 
@@ -508,7 +556,6 @@ function updatePracticeNavHighlights() {
         const q = practiceQuizData[i];
         const cIdx = getCorrectIndex(q);
         
-        // Compare uAns.answer to cIdx and handle undefined/unselected cases
         if (!uAns || uAns.answer === undefined || uAns.answer === -1) {
           item.classList.add("unattempted");
         } else if (uAns.answer === cIdx) {
@@ -517,13 +564,13 @@ function updatePracticeNavHighlights() {
           item.classList.add("incorrect-nav");
         }
       } else {
-        // Mark as attempted only if an option is actually selected
         if (uAns && uAns.answer !== undefined && uAns.answer !== -1) {
           item.classList.add("attempted");
         }
         if (isMarked) item.classList.add("marked-nav");
       }
     });
+  updatePracticePaletteCounters();
 }
 
 
@@ -543,8 +590,9 @@ function clearPracticeSelection() {
   updatePracticeNavHighlights();
 }
 
-function renderPracticeNav() {
-  const nav = document.getElementById("practice-nav-container");
+function renderPracticeNavInto(containerId) {
+  const nav = document.getElementById(containerId);
+  if (!nav) return;
   nav.innerHTML = "";
 
   const fragment = document.createDocumentFragment();
@@ -553,9 +601,9 @@ function renderPracticeNav() {
     const item = document.createElement("div");
     item.className = "nav-item shadow-sm nav-item-animate";
     item.textContent = i + 1;
+    item.dataset.qindex = i;
     item.style.setProperty("--animation-delay", `${i * 30}ms`);
 
-    // Accessibility Attributes
     item.setAttribute("role", "button");
     item.setAttribute("tabindex", "0");
     item.setAttribute("aria-label", `Question ${i + 1}`);
@@ -570,19 +618,56 @@ function renderPracticeNav() {
       practiceCurrentIndex = i;
       renderPracticeQuestion();
       updatePracticeNavHighlights();
+      if (containerId === "mobile-nav-container") {
+        const offcanvasEl = document.getElementById("paletteOffcanvas");
+        const oc = offcanvasEl ? bootstrap.Offcanvas.getInstance(offcanvasEl) : null;
+        if (oc) oc.hide();
+      }
     };
     fragment.appendChild(item);
   });
 
   nav.appendChild(fragment);
+}
+
+function renderPracticeNav() {
+  renderPracticeNavInto("practice-nav-container");
+  renderPracticeNavInto("mobile-nav-container");
   updatePracticeNavHighlights();
 }
 
 function submitPractice(forceSubmit = false) {
-  if (!forceSubmit && !confirm("Finish this practice session?")) return;
+  if (!forceSubmit) {
+    let answered = 0;
+    let marked = 0;
+    practiceQuizData.forEach((_, i) => {
+      const uAns = practiceUserAnswers[i];
+      if (uAns && uAns.answer !== undefined && uAns.answer !== -1) answered++;
+      if (practiceMarkedForReview[i]) marked++;
+    });
+    const skipped = practiceQuizData.length - answered;
+    const ansEl = document.getElementById("practice-summary-answered");
+    const skipEl = document.getElementById("practice-summary-skipped");
+    const markEl = document.getElementById("practice-summary-marked");
+    if (ansEl) ansEl.textContent = answered;
+    if (skipEl) skipEl.textContent = skipped;
+    if (markEl) markEl.textContent = marked;
+
+    const modalEl = document.getElementById("practiceSubmitModal");
+    if (modalEl) {
+      bootstrap.Modal.getOrCreateInstance(modalEl).show();
+      return;
+    }
+  }
+
+  const modalEl = document.getElementById("practiceSubmitModal");
+  const modalInst = modalEl ? bootstrap.Modal.getInstance(modalEl) : null;
+  if (modalInst) modalInst.hide();
   
   if (currentQuizTimer) currentQuizTimer.stop();
   practiceSubmitted = true;
+  const quizBackBtn = document.getElementById("quiz-back-btn");
+  if (quizBackBtn) quizBackBtn.textContent = "← Back to Dashboard";
 
   let score = 0;
   let correct = 0,
@@ -723,12 +808,40 @@ function togglePracticeMarkForReview() {
   if (practiceSubmitted) return;
   if (practiceMarkedForReview[practiceCurrentIndex]) {
     delete practiceMarkedForReview[practiceCurrentIndex];
-    toastr.info("Removed from Review");
   } else {
     practiceMarkedForReview[practiceCurrentIndex] = true;
-    toastr.success("Marked for Review");
   }
 
-  renderPracticeQuestion(); // Refresh button UI
-  updatePracticeNavHighlights(); // Refresh palette UI
+  renderPracticeQuestion();
+  updatePracticeNavHighlights();
 }
+
+document.addEventListener("keydown", (e) => {
+  if (!isPracticeMode || practiceSubmitted) return;
+  const quizSection = document.getElementById("quiz-section");
+  if (!quizSection || quizSection.style.display === "none") return;
+  if (document.querySelector(".modal.show, .offcanvas.show")) return;
+  const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+  const key = e.key.toLowerCase();
+  if (key === "n" || e.key === "ArrowRight") {
+    e.preventDefault();
+    navPractice(1);
+  } else if (key === "p" || e.key === "ArrowLeft") {
+    e.preventDefault();
+    navPractice(-1);
+  } else if (key === "m") {
+    e.preventDefault();
+    togglePracticeMarkForReview();
+  } else if (["1", "2", "3", "4", "a", "b", "c", "d"].includes(key)) {
+    const map = { "1": 0, "2": 1, "3": 2, "4": 3, a: 0, b: 1, c: 2, d: 3 };
+    const idx = map[key];
+    const inputs = document.querySelectorAll('#practice-options input[name="pQ"]');
+    if (inputs[idx] && !inputs[idx].disabled) {
+      e.preventDefault();
+      inputs[idx].click();
+    }
+  }
+});
