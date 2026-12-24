@@ -671,15 +671,9 @@ function renderQuestionAnalysis(container, questions, results, accuracies) {
             ${users.length > 0 ? (() => {
               const sureCount = users.filter(u => u.surety === "100%" || u.surety === "75%").length;
               const guessCount = users.filter(u => u.surety === "0%" || u.surety === "50%").length;
-              const listId = `opt-users-${qIdx}-${oIdx}`;
               return `
-              <div class="d-flex justify-content-between align-items-center mt-2 flex-wrap gap-1">
-                <small class="text-muted">${sureCount} confident · ${guessCount} unsure/guess</small>
-                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-bs-toggle="collapse" data-bs-target="#${listId}" aria-expanded="false">
-                  Show ${users.length} student${users.length === 1 ? "" : "s"}
-                </button>
-              </div>
-              <div class="collapse mt-2" id="${listId}">
+              <div class="mt-2">
+                <small class="text-muted d-block mb-1">${sureCount} confident · ${guessCount} unsure/guess</small>
                 <div class="d-flex flex-wrap gap-2 user-list-container">
                   ${users.map(u => `
                       <span class="badge user-tag d-flex align-items-center gap-1">
