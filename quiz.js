@@ -1346,16 +1346,16 @@ async function renderReviewMode(resultData) {
     .join(", ");
 
   const insightsHtml = `
-    <div class="card mb-4 border-0 shadow-sm">
-      <div class="card-header bg-white border-bottom py-2">
-        <h6 class="fw-bold text-primary m-0">🧠 Calibration & Time Insights</h6>
+    <div class="card mb-4 border">
+      <div class="card-header surface-subtle border-bottom py-2">
+        <h6 class="fw-bold text-primary m-0">Calibration &amp; Time Insights</h6>
       </div>
       <div class="card-body">
         <div class="row g-3 text-center">
-          <div class="col-6 col-md-3"><div class="p-2 border rounded bg-light"><small class="text-muted d-block">Sure but wrong</small><strong class="text-danger">${sureWrong}</strong></div></div>
-          <div class="col-6 col-md-3"><div class="p-2 border rounded bg-light"><small class="text-muted d-block">Unsure but right</small><strong class="text-success">${unsureRight}</strong></div></div>
-          <div class="col-6 col-md-3"><div class="p-2 border rounded bg-light"><small class="text-muted d-block">Guess accuracy</small><strong>${guessAccuracy}%</strong></div></div>
-          <div class="col-6 col-md-3"><div class="p-2 border rounded bg-light"><small class="text-muted d-block">Rushed (wrong &lt;10s)</small><strong class="text-warning">${rushedWrong}</strong></div></div>
+          <div class="col-6 col-md-3"><div class="p-2 border rounded surface-subtle"><small class="text-muted d-block">Sure but wrong</small><strong class="text-danger">${sureWrong}</strong></div></div>
+          <div class="col-6 col-md-3"><div class="p-2 border rounded surface-subtle"><small class="text-muted d-block">Unsure but right</small><strong class="text-success">${unsureRight}</strong></div></div>
+          <div class="col-6 col-md-3"><div class="p-2 border rounded surface-subtle"><small class="text-muted d-block">Guess accuracy</small><strong>${guessAccuracy}%</strong></div></div>
+          <div class="col-6 col-md-3"><div class="p-2 border rounded surface-subtle"><small class="text-muted d-block">Rushed (wrong &lt;10s)</small><strong class="text-warning">${rushedWrong}</strong></div></div>
         </div>
         <p class="small text-muted mt-3 mb-0">Avg time per attempted question: <strong>${avgTimeSec}s</strong>. Slowest: ${slowestLabel || "—"}</p>
       </div>
@@ -1478,29 +1478,50 @@ async function renderReviewMode(resultData) {
       `;
   }
 
+  const cleanReviewTitle = (currentChapterName || "Review").replace(/_/g, " ");
+  let lowConfCount = 0;
+  let markedCount = 0;
+  currentQuizData.forEach((_, idx) => {
+    const s = userAnswers[idx]?.surety;
+    if (s === 0 || s === 50) lowConfCount++;
+    if (markedForReview[idx]) markedCount++;
+  });
+
   content.innerHTML = `
-        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2 border-bottom pb-3">
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
             <div>
-                <h4 class="fw-bold text-primary m-0">${currentChapterName}</h4>
-                <span class="badge bg-secondary">Performance Review</span>
+                <h4 class="fw-bold text-primary m-0">${cleanReviewTitle}</h4>
+                <span class="text-muted small">Performance Review · ${totalQuestions} Questions</span>
             </div>
-            <div class="d-flex align-items-center gap-2 flex-wrap">
-                ${subjectFilterHtml}
-                <div class="btn-group shadow-sm" role="group">
-                    <button class="btn btn-outline-primary active" id="btn-all" onclick="filterReview('all', this)">All</button>
-                    <button class="btn btn-outline-success" id="btn-correct" onclick="filterReview('correct', this)">Correct</button>
-                    <button class="btn btn-outline-danger" id="btn-incorrect" onclick="filterReview('incorrect', this)">Incorrect</button>
-                    <button class="btn btn-outline-secondary" id="btn-unattempted" onclick="filterReview('unattempted', this)">Unattempted</button>
-                    <button class="btn btn-outline-warning" id="btn-lowconfidence" onclick="filterReview('lowconfidence', this)">Low Confidence</button>
-                    <button class="btn btn-outline-info" id="btn-marked" onclick="filterReview('marked', this)">Marked</button>
-                </div>
+            <button class="btn btn-outline-secondary btn-sm px-3" onclick="exitQuiz()">← Back</button>
+        </div>
+
+        <div class="review-kpi-strip">
+            <div class="review-kpi-tile is-primary">
+                <div class="review-kpi-label">Final Score</div>
+                <div class="review-kpi-value">${score} <span class="fs-6 fw-normal opacity-75">/ ${totalMarks}</span></div>
+            </div>
+            <div class="review-kpi-tile">
+                <div class="review-kpi-label">Accuracy</div>
+                <div class="review-kpi-value text-success">${accuracyRate}%</div>
+                <div class="small text-muted mt-1">${correct} right · ${incorrect} wrong</div>
+            </div>
+            <div class="review-kpi-tile">
+                <div class="review-kpi-label">Negative Loss</div>
+                <div class="review-kpi-value text-danger">-${marksLost}</div>
+                <div class="small text-muted mt-1">${unattempted} unattempted</div>
+            </div>
+            <div class="review-kpi-tile">
+                <div class="review-kpi-label">Concept Gaps</div>
+                <div class="review-kpi-value text-warning">${sillyMistakes}</div>
+                <div class="small text-muted mt-1">Avg ${avgTimeSec}s / Q</div>
             </div>
         </div>
 
-        <div class="card mb-4 border-0 shadow-sm">
-            <div class="card-body">
+        <div class="card mb-4 border">
+            <div class="card-body py-3">
                 <button class="prep-index-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#prep-index-body" aria-expanded="false" aria-controls="prep-index-body">
-                    <span class="prep-index-title">📊 UPSC Prep Index</span>
+                    <span class="prep-index-title">Deep Analytics &amp; Leaderboard</span>
                     <span class="prep-index-toggle-hint">
                         <i class="bi bi-chevron-up prep-index-chevron"></i>
                         <span class="prep-index-toggle-label"></span>
@@ -1508,136 +1529,84 @@ async function renderReviewMode(resultData) {
                 </button>
 
                 <div class="collapse" id="prep-index-body">
-                    <div class="row g-3 text-center mb-4">
-                    <div class="col-6 col-md-3">
-                        <div class="p-3 bg-white rounded shadow-sm border-start border-4 border-primary">
-                            <h6 class="text-uppercase text-muted small fw-bold mb-1">Accuracy</h6>
-                            <h3 class="fw-bold text-dark m-0">${accuracyRate}%</h3>
-                            <small class="text-muted">on attempted</small>
-                        </div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="p-3 bg-white rounded shadow-sm border-start border-4 border-danger">
-                            <h6 class="text-uppercase text-muted small fw-bold mb-1">Negative Loss</h6>
-                            <h3 class="fw-bold text-danger m-0">-${marksLost}</h3>
-                            <small class="text-muted">marks lost</small>
-                        </div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="p-3 bg-white rounded shadow-sm border-start border-4 border-warning">
-                            <h6 class="text-uppercase text-muted small fw-bold mb-1">Concept Gaps</h6>
-                            <h3 class="fw-bold text-warning m-0">${sillyMistakes}</h3>
-                            <small class="text-muted d-block">
-                                ${
-                                  missedEasyQNumbers.length > 0
-                                    ? `Easy Qs Missed -- <span class="text-danger fw-bold">"${missedEasyQNumbers.join(
-                                        ", "
-                                      )}"</span>`
-                                    : "No Easy Qs Missed"
-                                }
-                            </small>
-                        </div>
-                    </div>
-                    <div class="col-6 col-md-3">
-                        <div class="p-3 bg-primary text-white rounded shadow-sm">
-                            <h6 class="text-white-50 text-uppercase small fw-bold mb-1">Final Score</h6>
-                            <h3 class="fw-bold m-0">${score} <span class="fs-6 text-white-50">/ ${totalMarks}</span></h3>
-                        </div>
-                    </div>
-                </div>
-                <div class="row g-2 mb-4 text-center">
-                    <div class="col-4 col-md">
-                        <div class="p-2 border rounded bg-light">
-                            <small class="text-muted d-block small fw-bold">TOTAL Qs</small>
-                            <span class="fw-bold">${totalQuestions}</span>
-                        </div>
-                    </div>
-                    <div class="col-4 col-md">
-                        <div class="p-2 border rounded bg-light">
-                            <small class="text-muted d-block small fw-bold">ATTEMPTED</small>
-                            <span class="fw-bold text-primary">${attempted}</span>
-                        </div>
-                    </div>
-                    <div class="col-4 col-md">
-                        <div class="p-2 border rounded bg-light">
-                            <small class="text-muted d-block small fw-bold">UNATTEMPTED</small>
-                            <span class="fw-bold text-secondary">${unattempted}</span>
-                        </div>
-                    </div>
-                    <div class="col-6 col-md">
-                        <div class="p-2 border rounded bg-light border-success-subtle">
-                            <small class="text-success d-block small fw-bold">CORRECT</small>
-                            <span class="fw-bold text-success">${correct}</span>
-                        </div>
-                    </div>
-                    <div class="col-6 col-md">
-                        <div class="p-2 border rounded bg-light border-danger-subtle">
-                            <small class="text-danger d-block small fw-bold">INCORRECT</small>
-                            <span class="fw-bold text-danger">${incorrect}</span>
-                        </div>
-                    </div>
-                </div>
+                    <div class="pt-3">
+                        ${missedEasyQNumbers.length > 0 ? `<div class="alert alert-warning py-2 small mb-3"><strong>Easy Qs Missed:</strong> ${missedEasyQNumbers.join(", ")}</div>` : ""}
+                        ${difficultyMatrixHtml}
+                        ${subjectMatrixHtml}
+                        ${insightsHtml}
 
-                ${difficultyMatrixHtml}
-                ${subjectMatrixHtml}
-                ${insightsHtml}
+                        <div class="row mb-4 g-3">
+                            <div class="col-md-6">
+                                <div class="alert alert-info border-0 h-100">
+                                    <h6 class="fw-bold"><i class="bi bi-lightbulb me-2"></i>Strategy Insight</h6>
+                                    <p class="small mb-0">
+                                        ${
+                                          accuracyRate < 70
+                                            ? "Your accuracy is below threshold. Focus on elimination techniques."
+                                            : "Good precision. You are making calculated attempts."
+                                        }
+                                        ${
+                                          sillyMistakes > 2
+                                            ? `You missed <strong>${sillyMistakes} basic questions</strong> that 65% of students got right. Tighten your fundamentals.`
+                                            : "You handled the 'easy' questions with professional precision."
+                                        }
+                                    </p>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="alert alert-success border-0 h-100">
+                                    <h6 class="fw-bold"><i class="bi bi-trophy me-2"></i>Competitive Edge</h6>
+                                    <p class="small mb-0">
+                                        You solved <strong>${hardSuccess} high-difficulty</strong> questions where the community struggled. This indicates depth in complex topics.
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
 
-                <div class="row mb-4 g-3">
-                    <div class="col-md-6">
-                        <div class="alert alert-info border-0 shadow-sm h-100">
-                            <h6 class="fw-bold"><i class="fas fa-lightbulb me-2"></i>Strategy Insight</h6>
-                            <p class="small mb-0">
-                                ${
-                                  accuracyRate < 70
-                                    ? "Your accuracy is below threshold. Focus on elimination techniques."
-                                    : "Good precision. You are making calculated attempts."
-                                }
-                                ${
-                                  sillyMistakes > 2
-                                    ? `You missed <strong>${sillyMistakes} basic questions</strong> that 65% of students got right. Tighten your fundamentals.`
-                                    : "You handled the 'easy' questions with professional precision."
-                                }
-                            </p>
+                        <div id="leaderboard-container" class="mb-4">
+                            <div class="text-center py-3">
+                                <span class="spinner-border spinner-border-sm text-primary"></span> Loading Leaderboard...
+                            </div>
+                        </div>
+
+                        <div class="row align-items-center pt-3 border-top" id="global-stats-container">
+                            <div class="col-12 text-center py-3">
+                                <div class="spinner-border text-primary" role="status"></div>
+                                <p class="text-muted small mt-2">Comparing with other students...</p>
+                            </div>
+                        </div>
+
+                        <div class="mt-4 p-3 rounded border surface-subtle">
+                            <h6 class="fw-bold text-secondary mb-3"><i class="bi bi-graph-up-arrow me-2"></i>Confidence vs Accuracy Analysis</h6>
+                            <div style="height: 250px; width: 100%;">
+                                <canvas id="confidenceChart"></canvas>
+                            </div>
+                            <p class="small text-muted mt-2 text-center mb-0">Correct attempts as a % of each confidence level.</p>
                         </div>
                     </div>
-                    <div class="col-md-6">
-                        <div class="alert alert-success border-0 shadow-sm h-100">
-                            <h6 class="fw-bold"><i class="fas fa-trophy me-2"></i>Competitive Edge</h6>
-                            <p class="small mb-0">
-                                You solved <strong>${hardSuccess} high-difficulty</strong> questions where the community struggled. This indicates depth in complex topics.
-                            </p>
-                        </div>
-                    </div>
                 </div>
+            </div>
+        </div>
 
-                <div id="leaderboard-container" class="mb-4">
-                    <div class="text-center py-3">
-                        <span class="spinner-border spinner-border-sm text-primary"></span> Loading Leaderboard...
-                    </div>
-                </div>
-
-                <div class="row align-items-center pt-3 border-top" id="global-stats-container">
-                    <div class="col-12 text-center py-3">
-                        <div class="spinner-border text-primary" role="status"></div>
-                        <p class="text-muted small mt-2">Comparing with other students...</p>
-                    </div>
-                </div>
-
-                <div class="mb-5 mt-5 p-3 rounded border bg-white">
-                    <h6 class="fw-bold text-secondary mb-3"><i class="bi bi-graph-up-arrow me-2"></i>Confidence vs Accuracy Analysis</h6>
-                    <div style="height: 250px; width: 100%;">
-                        <canvas id="confidenceChart"></canvas>
-                    </div>
-                    <p class="small text-muted mt-2 text-center">Correct attempts as a % of each confidence level.</p>
-                </div>
-                </div>
+        <div class="review-filter-bar d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div class="review-chip-group" role="group" aria-label="Filter reviewed questions">
+                <button type="button" class="review-chip active" id="btn-all" onclick="filterReview('all', this)">All (${totalQuestions})</button>
+                <button type="button" class="review-chip" id="btn-correct" onclick="filterReview('correct', this)">Correct (${correct})</button>
+                <button type="button" class="review-chip" id="btn-incorrect" onclick="filterReview('incorrect', this)">Incorrect (${incorrect})</button>
+                <button type="button" class="review-chip" id="btn-unattempted" onclick="filterReview('unattempted', this)">Unattempted (${unattempted})</button>
+                <button type="button" class="review-chip" id="btn-lowconfidence" onclick="filterReview('lowconfidence', this)">Low Conf (${lowConfCount})</button>
+                <button type="button" class="review-chip" id="btn-marked" onclick="filterReview('marked', this)">Marked (${markedCount})</button>
+            </div>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                ${subjectFilterHtml}
+                <input type="search" id="review-search-input" class="form-control form-control-sm" style="width: 210px;" placeholder="Search questions..." oninput="filterReviewBySubject()" />
             </div>
         </div>
 
         <div id="review-container"></div>
 
         <div class="text-center mt-5">
-            <button class="btn btn-primary-custom px-5 shadow py-2" onclick="exitQuiz()">← Back</button>
+            <button class="btn btn-primary-custom px-5 py-2" onclick="exitQuiz()">← Back</button>
         </div>
     `;
 
@@ -1910,14 +1879,14 @@ async function renderReviewMode(resultData) {
 }
 
 function filterReview(filterType, btnElement) {
-  const buttons = document.querySelectorAll(".btn-group .btn");
+  const buttons = document.querySelectorAll(".review-chip");
   buttons.forEach((btn) => btn.classList.remove("active"));
   if (btnElement) btnElement.classList.add("active");
   renderReviewQuestions(filterType);
 }
 
 function filterReviewBySubject() {
-    const activeBtn = document.querySelector(".btn-group .btn.active");
+    const activeBtn = document.querySelector(".review-chip.active");
     let filterType = "all";
     if (activeBtn) {
         if (activeBtn.id === "btn-correct") filterType = "correct";
@@ -2040,18 +2009,24 @@ function renderReviewQuestions(filterType) {
 
         let optionsHtml = "";
         question.options.forEach((opt, optIdx) => {
-          let optionClass = "option p-3 mb-2 border rounded";
-          let icon = "";
-          if (optIdx === correctIndex) {
-            optionClass =
-              "option p-3 mb-2 border rounded bg-success-subtle border-success fw-bold text-success";
-            icon = "✅";
-          } else if (uAns && uAns.answer === optIdx && status === "incorrect") {
-            optionClass =
-              "option p-3 mb-2 border rounded bg-danger-subtle border-danger text-danger";
-            icon = "❌";
+          const keyLetter = String.fromCharCode(65 + optIdx);
+          const isCorrectOpt = optIdx === correctIndex;
+          const isUserChoice = uAns && uAns.answer === optIdx;
+          let rowClass = "review-option-row";
+          let tagHtml = "";
+          if (isCorrectOpt) {
+            rowClass += " is-correct";
+            tagHtml = '<span class="badge bg-success ms-auto">Correct</span>';
+          } else if (isUserChoice && status === "incorrect") {
+            rowClass += " is-incorrect";
+            tagHtml = '<span class="badge bg-danger ms-auto">Your Answer</span>';
           }
-          optionsHtml += `<div class="${optionClass}">${icon} <span class="ms-1">${sanitizeHTML(opt)}</span></div>`;
+          optionsHtml += `
+            <div class="${rowClass}">
+              <span class="option-keycap" aria-hidden="true">${keyLetter}</span>
+              <span class="option-text">${sanitizeHTML(opt)}</span>
+              ${tagHtml}
+            </div>`;
         });
 
         // Time Badge Logic (flag slow >2m questions in amber)
@@ -2063,23 +2038,24 @@ function renderReviewQuestions(filterType) {
           : `<span class="badge surface-subtle border ms-2 review-time-badge">⏱ ${timeLabel}</span>`;
 
         // Subject Badge Logic
-        const subjectBadge = question.subject ? `<span class="badge bg-success-subtle text-success ms-2">📚 ${question.subject}</span>` : "";
+        const subjectBadge = question.subject ? `<span class="badge bg-success-subtle text-success ms-2">${question.subject}</span>` : "";
 
         const isLowConf = userSurety === 0 || userSurety === 50;
         const isMarkedQ = !!markedForReview[index];
 
         const card = document.createElement("div");
-        card.className = `card mb-4 shadow-sm border-0 border-start border-5 ${borderClass} question-card`;
+        card.className = `review-question-card question-card`;
         card.dataset.status = status;
         card.dataset.subject = question.subject || "";
         card.dataset.lowconfidence = isLowConf ? "true" : "false";
         card.dataset.marked = isMarkedQ ? "true" : "false";
+        card.dataset.search = `${question.text || ""} ${(question.options || []).join(" ")}`.toLowerCase();
 
         card.innerHTML = `
                 <div class="card-body p-4">
-                    <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
                         <div class="d-flex align-items-center flex-wrap gap-2">
-                            <h6 class="text-muted fw-bold m-0 me-2">Question ${index + 1}</h6>
+                            <span class="fw-bold text-muted">Q${index + 1}</span>
                             <span class="surety-badge">Confidence: ${userSurety}%</span>
                             ${timeBadge}
                             ${difficultyBadge}
@@ -2088,10 +2064,10 @@ function renderReviewQuestions(filterType) {
                         ${badgeHtml}
                     </div>
                     ${statsHtml}
-                    <div class="fs-5 fw-medium mb-3">${TextFormatter.formatQuestionText(question.text)}</div>
+                    <div class="question mb-3">${TextFormatter.formatQuestionText(question.text)}</div>
                     <div class="mb-3">${optionsHtml}</div>
-                    <div class="explanation mt-3 shadow-sm">
-                        <strong>💡 Explanation:</strong>
+                    <div class="explanation mt-3">
+                        <strong>Explanation:</strong>
                         <div class="explanation-body mt-1 small">${
                           TextFormatter.formatExplanation(question.explanation) || "No explanation provided."
                         }</div>
@@ -2111,6 +2087,7 @@ function renderReviewQuestions(filterType) {
   // Toggle Visibility
   let visibleCount = 0;
   const subjectFilterValue = document.getElementById('subject-filter')?.value || 'all';
+  const searchQuery = (document.getElementById('review-search-input')?.value || '').trim().toLowerCase();
   const cards = container.querySelectorAll('.question-card');
   cards.forEach(card => {
       const status = card.dataset.status;
@@ -2120,8 +2097,9 @@ function renderReviewQuestions(filterType) {
       if (filterType === 'lowconfidence') matchStatus = card.dataset.lowconfidence === "true";
       if (filterType === 'marked') matchStatus = card.dataset.marked === "true";
       const matchSubject = subjectFilterValue === 'all' || cardSubject === subjectFilterValue;
+      const matchSearch = !searchQuery || (card.dataset.search || '').includes(searchQuery);
 
-      if (matchStatus && matchSubject) {
+      if (matchStatus && matchSubject && matchSearch) {
           card.classList.remove('d-none');
           visibleCount++;
       } else {
@@ -2546,7 +2524,7 @@ function renderQuestion() {
   if (reveal && question.explanation) {
     const exp = document.createElement("div");
     exp.className = "explanation shadow-sm mt-3";
-    exp.innerHTML = `<strong>💡 Explanation:</strong> <br>${question.explanation}`;
+    exp.innerHTML = `<strong><i class="bi bi-lightbulb-fill text-warning me-1"></i>Explanation:</strong> <br>${question.explanation}`;
     div.appendChild(exp);
   }
 
@@ -2569,11 +2547,11 @@ function showFeedbackText(correctIndex) {
   const resultDiv = document.getElementById("question-feedback");
   const uAns = userAnswers[currentQuestionIndex];
   if (uAns && uAns.answer === correctIndex)
-    resultDiv.innerHTML = `<h5 class="text-success fw-bold">Correct! 🎉</h5>`;
+    resultDiv.innerHTML = `<h5 class="text-success fw-bold"><i class="bi bi-check-circle-fill me-1"></i>Correct</h5>`;
   else if (uAns)
-    resultDiv.innerHTML = `<h5 class="text-danger fw-bold">Incorrect. ❌</h5>`;
+    resultDiv.innerHTML = `<h5 class="text-danger fw-bold"><i class="bi bi-x-circle-fill me-1"></i>Incorrect</h5>`;
   else
-    resultDiv.innerHTML = `<h5 class="text-secondary fw-bold">Unattempted. ⚪</h5>`;
+    resultDiv.innerHTML = `<h5 class="text-secondary fw-bold"><i class="bi bi-dash-circle me-1"></i>Unattempted</h5>`;
 }
 
 function updateButtonStates() {
@@ -2962,9 +2940,8 @@ function submitAll(forceSubmit = false) {
         resultObject,
         "chapters"
       );
-      if (typeof filterReviewQuestions === "function") {
-        const incorrectFilterBtn = document.querySelector("#review-filter-group [data-filter='incorrect'], button[onclick*=\"'incorrect'\"]");
-        filterReviewQuestions("incorrect", incorrectFilterBtn || null);
+      if (typeof filterReview === "function") {
+        filterReview("incorrect", document.getElementById("btn-incorrect"));
       }
     };
     actionsDiv.appendChild(reviewMistakesBtn);
@@ -3653,11 +3630,11 @@ function answerBookmark(id, selectedIndex) {
     const isCorrect = selectedIndex === correctIndex;
     feedback.innerHTML = `
       <div class="explanation shadow-sm mt-3">
-        <strong>${isCorrect ? "✅ Correct!" : "❌ Incorrect."}</strong>
+        <strong><i class="bi ${isCorrect ? "bi-check-circle-fill text-success" : "bi-x-circle-fill text-danger"} me-1"></i>${isCorrect ? "Correct" : "Incorrect"}</strong>
         <div class="mt-1 small"><strong>Correct answer:</strong> ${
           bookmark.options[correctIndex]
         }</div>
-        <div class="mt-1 small"><strong>💡 Explanation:</strong> ${
+        <div class="mt-1 small"><strong><i class="bi bi-lightbulb-fill text-warning me-1"></i>Explanation:</strong> ${
           bookmark.explanation || "No explanation."
         }</div>
       </div>`;
