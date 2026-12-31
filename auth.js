@@ -25,6 +25,7 @@ function togglePasswordVisibility() {
 
 let currentUser = null;
 let isUserApproved = false;
+let registrationInProgress = false;
 let currentSubject = "";
 let currentChapterId = "";
 let currentChapterName = "";
@@ -187,6 +188,10 @@ function showPendingApproval(status, email) {
     if (icon) icon.className = "bi bi-shield-x text-danger";
     if (title) title.textContent = "Access Not Approved";
     if (msg) msg.textContent = "Your account request was declined by an administrator. Please contact support if you believe this is an error.";
+  } else if (status === "unverified_pending") {
+    if (icon) icon.className = "bi bi-envelope-exclamation text-warning";
+    if (title) title.textContent = "Verification & Admin Approval Required";
+    if (msg) msg.textContent = "Please verify your email address (check your inbox/spam) and wait for an administrator to approve your account before accessing tests.";
   } else {
     if (icon) icon.className = "bi bi-hourglass-split text-warning";
     if (title) title.textContent = "Account Pending Approval";
@@ -199,7 +204,21 @@ function showPendingApproval(status, email) {
 async function checkApprovalStatus() {
   const user = auth.currentUser;
   if (!user) return showHome();
-  const status = await checkUserApproval(user);
+  try {
+    await user.reload();
+  } catch (e) {
+    console.warn("User reload failed:", e);
+  }
+  const freshUser = auth.currentUser;
+  if (!freshUser) return showHome();
+
+  const status = await checkUserApproval(freshUser);
+  if (!freshUser.emailVerified) {
+    isUserApproved = false;
+    showPendingApproval("unverified_pending", freshUser.email);
+    toastr.info("Email not verified yet. Please verify your email and wait for admin approval.");
+    return;
+  }
   if (status === "approved") {
     isUserApproved = true;
     toastr.success("Your account has been approved!");
@@ -208,31 +227,37 @@ async function checkApprovalStatus() {
     performMorningSync();
   } else {
     isUserApproved = false;
-    showPendingApproval(status, user.email);
+    showPendingApproval(status, freshUser.email);
     toastr.info(status === "rejected" ? "Account access was declined." : "Still pending admin approval.");
   }
 }
 
 auth.onAuthStateChanged((user) => {
+  if (registrationInProgress) return;
   if (user) {
     user
       .reload()
       .then(async () => {
         const freshUser = auth.currentUser;
-        if (freshUser && !freshUser.emailVerified) {
+        if (!freshUser) {
           currentUser = null;
           isUserApproved = false;
           updateUIForLogout();
           showHome();
-          auth.signOut();
           hideGlobalLoader();
           return;
         }
         currentUser = freshUser;
         const approvalStatus = await checkUserApproval(freshUser);
+        if (!freshUser.emailVerified) {
+          isUserApproved = false;
+          showPendingApproval("unverified_pending", freshUser.email);
+          hideGlobalLoader();
+          return;
+        }
         if (approvalStatus !== "approved") {
           isUserApproved = false;
-          showPendingApproval(approvalStatus, freshUser ? freshUser.email : "");
+          showPendingApproval(approvalStatus, freshUser.email);
           hideGlobalLoader();
           return;
         }
@@ -406,10 +431,13 @@ document.getElementById("auth-form").addEventListener("submit", (e) => {
   }
 
   if (isRegistering) {
+    registrationInProgress = true;
     auth
       .createUserWithEmailAndPassword(email, pass)
       .then(async (userCredential) => {
         const newUser = userCredential.user;
+        currentUser = newUser;
+        isUserApproved = false;
         try {
           await db.collection("users").doc(newUser.uid).set({
             uid: newUser.uid,
@@ -418,30 +446,41 @@ document.getElementById("auth-form").addEventListener("submit", (e) => {
             provider: "password",
             status: "pending",
             createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+            lastLogin: firebase.firestore.FieldValue.serverTimestamp(),
           });
         } catch (err) {
-          console.warn("Could not pre-create user approval record:", err);
+          console.error("Could not create user approval record:", err);
         }
-        newUser.sendEmailVerification();
-        toastr.success(
-          "Account created! Verify your email and wait for admin approval before logging in."
-        );
+        try {
+          await newUser.sendEmailVerification();
+        } catch (err) {
+          console.warn("Verification email error:", err);
+        }
+        registrationInProgress = false;
         document.getElementById("auth-password").value = "";
-        setAuthMode("login");
-        auth.signOut();
+        showPendingApproval("unverified_pending", newUser.email || email);
+        toastr.success(
+          "Account created! Verify your email and wait for admin approval."
+        );
       })
-      .catch((err) => handleAuthError(err));
+      .catch((err) => {
+        registrationInProgress = false;
+        handleAuthError(err);
+      });
   } else {
     auth
       .signInWithEmailAndPassword(email, pass)
-      .then((userCredential) => {
-        if (!userCredential.user.emailVerified) {
-          showInlineError(
-            "Email not verified. Check your inbox (and spam) for the verification link."
-          );
-          const resendLink = document.getElementById("resend-verification-link");
-          if (resendLink) resendLink.classList.remove("d-none");
-          auth.signOut();
+      .then(async (userCredential) => {
+        const u = userCredential.user;
+        currentUser = u;
+        const approvalStatus = await checkUserApproval(u);
+        if (!u.emailVerified) {
+          isUserApproved = false;
+          showPendingApproval("unverified_pending", u.email);
+          toastr.info("Please verify your email and wait for admin approval.");
+        } else if (approvalStatus !== "approved") {
+          isUserApproved = false;
+          showPendingApproval(approvalStatus, u.email);
         } else {
           toastr.success("Logged in successfully!");
         }

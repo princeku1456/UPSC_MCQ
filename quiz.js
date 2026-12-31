@@ -3485,6 +3485,12 @@ function updateBookmarkButton() {
 }
 
 async function showBookmarks() {
+  if (typeof isUserApproved !== "undefined" && !isUserApproved) {
+    if (typeof showPendingApproval === "function" && currentUser) {
+      showPendingApproval("pending", currentUser.email);
+    }
+    return;
+  }
   await loadUserBookmarks();
   renderBookmarksView();
 }
