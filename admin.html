@@ -353,6 +353,22 @@
             <span id="reports-open-badge" class="badge bg-danger ms-1 d-none">0</span>
           </button>
         </li>
+        <li class="nav-item" role="presentation">
+          <button
+            class="nav-link"
+            id="approvals-tab-btn"
+            data-bs-toggle="pill"
+            data-bs-target="#tab-approvals"
+            type="button"
+            role="tab"
+            aria-controls="tab-approvals"
+            aria-selected="false"
+            onclick="loadUserApprovals()"
+          >
+            <i class="bi bi-person-check-fill me-2"></i>User Approvals
+            <span id="admin-pending-badge" class="badge bg-warning text-dark ms-1 d-none">0</span>
+          </button>
+        </li>
       </ul>
 
       <div class="tab-content" id="admin-tab-content">
@@ -530,6 +546,42 @@
             </div>
             <div id="question-reports-list">
               <div class="text-center py-4 text-muted">Click to load reported questions...</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: USER APPROVALS -->
+        <div
+          class="tab-pane fade"
+          id="tab-approvals"
+          role="tabpanel"
+          aria-labelledby="approvals-tab-btn"
+        >
+          <div class="admin-surface-card p-4">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+              <div>
+                <h5 class="fw-bold text-primary mb-0">
+                  <i class="bi bi-person-check-fill me-2"></i>User Approvals
+                </h5>
+                <small class="text-muted">Approve or decline new user signups (Email &amp; Google) before they can access tests.</small>
+              </div>
+              <div class="d-flex gap-2 align-items-center flex-wrap">
+                <div class="btn-group btn-group-sm" role="group" aria-label="Approval status filter">
+                  <button type="button" class="btn btn-outline-warning active" data-approval-filter="pending" onclick="setApprovalFilter('pending')">Pending</button>
+                  <button type="button" class="btn btn-outline-success" data-approval-filter="approved" onclick="setApprovalFilter('approved')">Approved</button>
+                  <button type="button" class="btn btn-outline-danger" data-approval-filter="rejected" onclick="setApprovalFilter('rejected')">Rejected</button>
+                  <button type="button" class="btn btn-outline-secondary" data-approval-filter="all" onclick="setApprovalFilter('all')">All</button>
+                </div>
+                <button type="button" class="btn btn-outline-secondary btn-sm" onclick="loadUserApprovals()">
+                  <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+                </button>
+              </div>
+            </div>
+            <div class="mb-3" style="max-width: 320px;">
+              <input type="search" id="approval-search" class="form-control form-control-sm" placeholder="Search by email or name..." oninput="renderUserApprovals()" />
+            </div>
+            <div id="user-approvals-list">
+              <div class="text-center py-4 text-muted">Loading user requests...</div>
             </div>
           </div>
         </div>

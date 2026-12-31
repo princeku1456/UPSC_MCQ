@@ -3345,7 +3345,7 @@ async function loadUserBookmarks() {
       .collection("bookmarks")
       .where("userId", "==", currentUser.uid)
       .get();
-    userBookmarks = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    userBookmarks = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
     userBookmarks.sort((a, b) => (b.savedAtMs || 0) - (a.savedAtMs || 0));
   } catch (e) {
     console.error("Failed to load bookmarks:", e);
@@ -3486,6 +3486,10 @@ function updateBookmarkButton() {
 
 async function showBookmarks() {
   await loadUserBookmarks();
+  renderBookmarksView();
+}
+
+function renderBookmarksView() {
   const bookmarks = userBookmarks;
   const container = document.getElementById("test-content-container");
   hideAllSections();
@@ -3510,16 +3514,19 @@ async function showBookmarks() {
     return;
   }
 
+  const prevSearch = document.getElementById("bookmark-search")?.value || "";
+  const prevSubj = document.getElementById("bookmark-subject-filter")?.value || "all";
+
   const subjects = [...new Set(bookmarks.map((b) => b.subject).filter(Boolean))].sort();
   const subjectOptions = subjects
-    .map((s) => `<option value="${s}">${s}</option>`)
+    .map((s) => `<option value="${s}" ${s === prevSubj ? "selected" : ""}>${s}</option>`)
     .join("");
 
   container.innerHTML = `
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
       <div>
         <h4 class="fw-bold section-title mb-1">My Bookmarks</h4>
-        <p class="text-muted small mb-0">${bookmarks.length} saved question${bookmarks.length === 1 ? "" : "s"} for targeted revision</p>
+        <p class="text-muted small mb-0" id="bookmarks-count-label">${bookmarks.length} saved question${bookmarks.length === 1 ? "" : "s"} for targeted revision</p>
       </div>
       <button class="btn btn-primary-custom shadow-sm" onclick="practiceFilteredBookmarks()">
         <i class="bi bi-play-fill me-1"></i>Practice as Mini-Quiz
@@ -3527,7 +3534,7 @@ async function showBookmarks() {
     </div>
     <div class="row g-2 mb-4">
       <div class="col-md-7">
-        <input id="bookmark-search" type="search" class="form-control" placeholder="Search bookmarked questions..." oninput="filterBookmarksList()">
+        <input id="bookmark-search" type="search" class="form-control" placeholder="Search bookmarked questions..." value="${prevSearch.replace(/"/g, "&quot;")}" oninput="filterBookmarksList()">
       </div>
       <div class="col-md-5">
         <select id="bookmark-subject-filter" class="form-select" onchange="filterBookmarksList()">
@@ -3653,13 +3660,27 @@ function answerBookmark(id, selectedIndex) {
 }
 
 async function removeBookmark(id) {
-  if (!id) return;
+  if (!id || id === "undefined") {
+    toastr.error("Invalid bookmark ID.");
+    return;
+  }
+  const card = document.getElementById(`bookmark-${id}`);
+  const delBtn = card ? card.querySelector("button[onclick*='removeBookmark']") : null;
+  if (delBtn) delBtn.disabled = true;
+
   try {
     await getDb().collection("bookmarks").doc(id).delete();
     userBookmarks = userBookmarks.filter((b) => b.id !== id);
-    showBookmarks();
+    updateBookmarkButton();
+    renderBookmarksView();
+    toastr.info("Bookmark removed");
   } catch (e) {
-    console.error(e);
-    toastr.error("Failed to remove bookmark.");
+    console.error("Failed to remove bookmark:", e);
+    if (delBtn) delBtn.disabled = false;
+    if (e && e.code === "permission-denied") {
+      toastr.error("Permission denied by Firestore rules when deleting bookmark.");
+    } else {
+      toastr.error("Failed to remove bookmark.");
+    }
   }
 }

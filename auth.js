@@ -24,6 +24,7 @@ function togglePasswordVisibility() {
 
 
 let currentUser = null;
+let isUserApproved = false;
 let currentSubject = "";
 let currentChapterId = "";
 let currentChapterName = "";
@@ -127,14 +128,100 @@ function toggleTheme() {
    2. INITIALIZATION & AUTH
    ========================================= */
 
+async function checkUserApproval(user) {
+  if (!user) return "pending";
+  try {
+    const adminDoc = await db.collection("admins").doc(user.uid).get();
+    if (adminDoc.exists) return "approved";
+
+    const userRef = db.collection("users").doc(user.uid);
+    const userDoc = await userRef.get();
+    const provider = (user.providerData && user.providerData[0] && user.providerData[0].providerId) || "password";
+
+    if (!userDoc.exists) {
+      await userRef.set({
+        uid: user.uid,
+        email: user.email || "",
+        displayName: user.displayName || "",
+        provider: provider,
+        status: "pending",
+        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+        lastLogin: firebase.firestore.FieldValue.serverTimestamp(),
+      });
+      return "pending";
+    }
+
+    const data = userDoc.data() || {};
+    await userRef.set(
+      {
+        email: user.email || data.email || "",
+        displayName: user.displayName || data.displayName || "",
+        lastLogin: firebase.firestore.FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return data.status || "pending";
+  } catch (err) {
+    console.warn("Approval status check failed:", err);
+    return "pending";
+  }
+}
+
+function showPendingApproval(status, email) {
+  hideAllSections();
+  const navMenu = document.getElementById("nav-menu");
+  if (navMenu) navMenu.style.display = "none";
+  const userProfile = document.getElementById("user-profile");
+  if (userProfile) userProfile.style.display = "block";
+  const nameDisplay = document.getElementById("user-name-display");
+  if (nameDisplay && email) nameDisplay.textContent = email.split("@")[0];
+
+  const section = document.getElementById("pending-approval-section");
+  const icon = document.getElementById("pending-approval-icon");
+  const title = document.getElementById("pending-approval-title");
+  const msg = document.getElementById("pending-approval-msg");
+  const emailEl = document.getElementById("pending-approval-email");
+
+  if (emailEl) emailEl.textContent = email || "-";
+  if (status === "rejected") {
+    if (icon) icon.className = "bi bi-shield-x text-danger";
+    if (title) title.textContent = "Access Not Approved";
+    if (msg) msg.textContent = "Your account request was declined by an administrator. Please contact support if you believe this is an error.";
+  } else {
+    if (icon) icon.className = "bi bi-hourglass-split text-warning";
+    if (title) title.textContent = "Account Pending Approval";
+    if (msg) msg.textContent = "Your account is waiting for administrator approval before you can access tests.";
+  }
+  if (section) section.style.display = "block";
+  renderBreadcrumbs([]);
+}
+
+async function checkApprovalStatus() {
+  const user = auth.currentUser;
+  if (!user) return showHome();
+  const status = await checkUserApproval(user);
+  if (status === "approved") {
+    isUserApproved = true;
+    toastr.success("Your account has been approved!");
+    updateUIForLogin();
+    showDashboard();
+    performMorningSync();
+  } else {
+    isUserApproved = false;
+    showPendingApproval(status, user.email);
+    toastr.info(status === "rejected" ? "Account access was declined." : "Still pending admin approval.");
+  }
+}
+
 auth.onAuthStateChanged((user) => {
   if (user) {
     user
       .reload()
-      .then(() => {
+      .then(async () => {
         const freshUser = auth.currentUser;
         if (freshUser && !freshUser.emailVerified) {
           currentUser = null;
+          isUserApproved = false;
           updateUIForLogout();
           showHome();
           auth.signOut();
@@ -142,20 +229,14 @@ auth.onAuthStateChanged((user) => {
           return;
         }
         currentUser = freshUser;
-        if (freshUser && freshUser.email) {
-          db.collection("users")
-            .doc(freshUser.uid)
-            .set(
-              {
-                uid: freshUser.uid,
-                email: freshUser.email,
-                displayName: freshUser.displayName || "",
-                lastLogin: firebase.firestore.FieldValue.serverTimestamp(),
-              },
-              { merge: true }
-            )
-            .catch((e) => console.warn("User profile sync skipped:", e.message));
+        const approvalStatus = await checkUserApproval(freshUser);
+        if (approvalStatus !== "approved") {
+          isUserApproved = false;
+          showPendingApproval(approvalStatus, freshUser ? freshUser.email : "");
+          hideGlobalLoader();
+          return;
         }
+        isUserApproved = true;
         updateUIForLogin();
         showDashboard();
         performMorningSync();
@@ -163,11 +244,13 @@ auth.onAuthStateChanged((user) => {
       })
       .catch((err) => {
         console.error("Auth sync error:", err);
+        isUserApproved = false;
         auth.signOut();
         hideGlobalLoader();
       });
   } else {
     currentUser = null;
+    isUserApproved = false;
     userHistory = [];
     dashboardDataLoaded = false;
     updateUIForLogout();
@@ -325,10 +408,23 @@ document.getElementById("auth-form").addEventListener("submit", (e) => {
   if (isRegistering) {
     auth
       .createUserWithEmailAndPassword(email, pass)
-      .then((userCredential) => {
-        userCredential.user.sendEmailVerification();
+      .then(async (userCredential) => {
+        const newUser = userCredential.user;
+        try {
+          await db.collection("users").doc(newUser.uid).set({
+            uid: newUser.uid,
+            email: newUser.email || email,
+            displayName: newUser.displayName || "",
+            provider: "password",
+            status: "pending",
+            createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+          });
+        } catch (err) {
+          console.warn("Could not pre-create user approval record:", err);
+        }
+        newUser.sendEmailVerification();
         toastr.success(
-          "Account created! Please verify your email (check spam folder), then login."
+          "Account created! Verify your email and wait for admin approval before logging in."
         );
         document.getElementById("auth-password").value = "";
         setAuthMode("login");
@@ -413,6 +509,7 @@ function hideAllSections() {
   document.body.classList.remove("exam-focus-mode");
   const sections = [
     "hero-section",
+    "pending-approval-section",
     "dashboard-section",
     "performance-section",
     "test-selection-section",
@@ -432,6 +529,7 @@ function showHome() {
 
 function showDashboard() {
   if (!currentUser || !currentUser.emailVerified) return showHome();
+  if (!isUserApproved) return showPendingApproval("pending", currentUser.email);
   isPracticeMode = false;
   hideAllSections();
   setActiveNav("nav-link-dashboard");
@@ -444,6 +542,7 @@ function showDashboard() {
 
 function showPerformance() {
   if (!currentUser || !currentUser.emailVerified) return showHome();
+  if (!isUserApproved) return showPendingApproval("pending", currentUser.email);
   isPracticeMode = false;
   hideAllSections();
   document.getElementById("performance-section").style.display = "block";
@@ -456,6 +555,7 @@ function showPerformance() {
 
 function showTestSelection() {
   if (!currentUser || !currentUser.emailVerified) return showHome();
+  if (!isUserApproved) return showPendingApproval("pending", currentUser.email);
   isPracticeMode = false;
   hideAllSections();
   setActiveNav("nav-link-tests");

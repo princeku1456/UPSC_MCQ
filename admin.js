@@ -83,6 +83,9 @@ function showDashboard(user) {
     emailBadge.querySelector("span").textContent = user.email;
     emailBadge.classList.remove("d-none");
   }
+  if (typeof loadUserApprovals === "function") {
+    loadUserApprovals();
+  }
 }
 
 /**
@@ -1484,5 +1487,155 @@ async function deleteQuestionReport(docId) {
   } catch (err) {
     console.error("Failed to delete report:", err);
     toastr.error("Failed to delete report.");
+  }
+}
+
+/* =========================================
+   USER APPROVAL MANAGEMENT
+   ========================================= */
+let cachedApprovalUsers = [];
+let approvalFilterMode = "pending";
+
+async function loadUserApprovals() {
+  const container = document.getElementById("user-approvals-list");
+  if (container && cachedApprovalUsers.length === 0) {
+    container.innerHTML = '<div class="text-center py-4 text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading users...</div>';
+  }
+  try {
+    const snap = await db.collection("users").get();
+    cachedApprovalUsers = snap.docs.map((doc) => ({ ...doc.data(), uid: doc.id }));
+    cachedApprovalUsers.sort((a, b) => {
+      const ta = a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0;
+      const tb = b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0;
+      return tb - ta;
+    });
+    updatePendingApprovalBadge();
+    renderUserApprovals();
+  } catch (err) {
+    console.error("Failed to load user approvals:", err);
+    if (container) {
+      container.innerHTML = '<div class="alert alert-danger small mb-0">Failed to load users. Check Firestore rules for admin read access on the <code>users</code> collection.</div>';
+    }
+  }
+}
+
+function updatePendingApprovalBadge() {
+  const badge = document.getElementById("admin-pending-badge");
+  if (!badge) return;
+  const pendingCount = cachedApprovalUsers.filter((u) => (u.status || "pending") === "pending").length;
+  badge.textContent = pendingCount;
+  badge.classList.toggle("d-none", pendingCount === 0);
+}
+
+function setApprovalFilter(mode) {
+  approvalFilterMode = mode || "pending";
+  document.querySelectorAll("[data-approval-filter]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.approvalFilter === approvalFilterMode);
+  });
+  renderUserApprovals();
+}
+
+function renderUserApprovals() {
+  const container = document.getElementById("user-approvals-list");
+  if (!container) return;
+
+  const query = (document.getElementById("approval-search")?.value || "").trim().toLowerCase();
+  const filtered = cachedApprovalUsers.filter((u) => {
+    const status = u.status || "pending";
+    if (approvalFilterMode !== "all" && status !== approvalFilterMode) return false;
+    if (query) {
+      const hay = `${u.email || ""} ${u.displayName || ""} ${u.uid || ""}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = `<div class="text-center py-4 text-muted">No ${approvalFilterMode === "all" ? "" : approvalFilterMode} users found.</div>`;
+    return;
+  }
+
+  container.innerHTML = "";
+  const list = document.createElement("div");
+  list.className = "list-group list-group-flush";
+
+  filtered.forEach((u) => {
+    const status = u.status || "pending";
+    const badgeClass =
+      status === "approved"
+        ? "bg-success"
+        : status === "rejected"
+        ? "bg-danger"
+        : "bg-warning text-dark";
+    const createdStr =
+      u.createdAt && u.createdAt.toDate ? u.createdAt.toDate().toLocaleString() : "—";
+    const providerLabel = (u.provider || "password").includes("google") ? "Google" : "Email";
+
+    const item = document.createElement("div");
+    item.className = "list-group-item px-0 py-3 d-flex justify-content-between align-items-center flex-wrap gap-2";
+
+    const info = document.createElement("div");
+    info.innerHTML = `
+      <div class="d-flex align-items-center gap-2 flex-wrap">
+        <strong class="user-email-text"></strong>
+        <span class="badge ${badgeClass} text-uppercase">${status}</span>
+        <span class="badge bg-light text-dark border">${providerLabel}</span>
+      </div>
+      <div class="small text-muted mt-1">
+        <span class="user-name-text"></span>
+        <span>Signed up: ${createdStr}</span>
+      </div>
+    `;
+    info.querySelector(".user-email-text").textContent = u.email || u.uid;
+    info.querySelector(".user-name-text").textContent = u.displayName ? `${u.displayName} · ` : "";
+
+    const actions = document.createElement("div");
+    actions.className = "d-flex gap-2";
+
+    if (status !== "approved") {
+      const approveBtn = document.createElement("button");
+      approveBtn.type = "button";
+      approveBtn.className = "btn btn-sm btn-success fw-semibold";
+      approveBtn.innerHTML = '<i class="bi bi-check-lg me-1"></i>Approve';
+      approveBtn.onclick = () => updateUserApprovalStatus(u.uid, "approved");
+      actions.appendChild(approveBtn);
+    }
+    if (status !== "rejected") {
+      const rejectBtn = document.createElement("button");
+      rejectBtn.type = "button";
+      rejectBtn.className = "btn btn-sm btn-outline-danger";
+      rejectBtn.innerHTML = '<i class="bi bi-x-lg me-1"></i>Reject';
+      rejectBtn.onclick = () => updateUserApprovalStatus(u.uid, "rejected");
+      actions.appendChild(rejectBtn);
+    }
+
+    item.appendChild(info);
+    item.appendChild(actions);
+    list.appendChild(item);
+  });
+
+  container.appendChild(list);
+}
+
+async function updateUserApprovalStatus(uid, newStatus) {
+  if (!uid) return;
+  try {
+    const adminUser = auth.currentUser;
+    await db.collection("users").doc(uid).set(
+      {
+        status: newStatus,
+        reviewedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        reviewedBy: adminUser ? adminUser.email : "admin",
+      },
+      { merge: true }
+    );
+    const target = cachedApprovalUsers.find((u) => u.uid === uid);
+    if (target) target.status = newStatus;
+    updatePendingApprovalBadge();
+    renderUserApprovals();
+    toastr.success(`User ${newStatus}.`);
+  } catch (err) {
+    console.error("Failed to update user approval:", err);
+    toastr.error("Failed to update user approval status.");
   }
 }

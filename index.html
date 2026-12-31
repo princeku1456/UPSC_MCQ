@@ -283,6 +283,39 @@
     </section>
 
     <section
+      id="pending-approval-section"
+      class="py-5"
+      style="display: none; min-height: 80vh"
+    >
+      <div class="container">
+        <div class="row justify-content-center">
+          <div class="col-md-7 col-lg-5">
+            <div class="card border-0 shadow-sm rounded-4 surface-elevated p-4 p-md-5 text-center">
+              <div class="mb-3">
+                <i id="pending-approval-icon" class="bi bi-hourglass-split text-warning" style="font-size: 2.75rem;"></i>
+              </div>
+              <h4 class="fw-bold mb-2" id="pending-approval-title">Account Pending Approval</h4>
+              <p class="text-muted small mb-3" id="pending-approval-msg">
+                Your account has been created and is waiting for administrator approval before you can access tests.
+              </p>
+              <div class="p-2 px-3 rounded-3 surface-subtle border small mb-4">
+                Signed in as <strong id="pending-approval-email">-</strong>
+              </div>
+              <div class="d-flex justify-content-center gap-2 flex-wrap">
+                <button type="button" class="btn btn-primary-custom px-4" onclick="checkApprovalStatus()">
+                  <i class="bi bi-arrow-clockwise me-1"></i>Check Status
+                </button>
+                <button type="button" class="btn btn-outline-secondary px-4" onclick="logout()">
+                  <i class="bi bi-box-arrow-right me-1"></i>Sign Out
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section
       id="dashboard-section"
       class="py-4 py-md-5"
       style="display: none; min-height: 90vh"
