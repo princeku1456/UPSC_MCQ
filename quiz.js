@@ -333,11 +333,17 @@ function renderChapters(subjectKey) {
                 <i class="bi bi-journal-text me-1"></i>Create Revision Test
             </button>
         </div>
-        <div class="d-flex flex-wrap gap-2 mb-4" role="group" aria-label="Filter chapters">
-            <button class="btn btn-sm ${chapterFilterMode === "all" ? "btn-primary-custom" : "btn-outline-secondary"}" onclick="setChapterFilter('all')">All</button>
-            <button class="btn btn-sm ${chapterFilterMode === "new" ? "btn-primary-custom" : "btn-outline-secondary"}" onclick="setChapterFilter('new')">New</button>
-            <button class="btn btn-sm ${chapterFilterMode === "completed" ? "btn-primary-custom" : "btn-outline-secondary"}" onclick="setChapterFilter('completed')">Completed</button>
-            <button class="btn btn-sm ${chapterFilterMode === "in progress" ? "btn-primary-custom" : "btn-outline-secondary"}" onclick="setChapterFilter('in progress')">In progress</button>
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+            <div class="d-flex flex-wrap gap-2" role="group" aria-label="Filter chapters">
+                <button class="btn btn-sm ${chapterFilterMode === "all" ? "btn-primary-custom" : "btn-outline-secondary"}" onclick="setChapterFilter('all')">All</button>
+                <button class="btn btn-sm ${chapterFilterMode === "new" ? "btn-primary-custom" : "btn-outline-secondary"}" onclick="setChapterFilter('new')">New</button>
+                <button class="btn btn-sm ${chapterFilterMode === "completed" ? "btn-primary-custom" : "btn-outline-secondary"}" onclick="setChapterFilter('completed')">Completed</button>
+                <button class="btn btn-sm ${chapterFilterMode === "in progress" ? "btn-primary-custom" : "btn-outline-secondary"}" onclick="setChapterFilter('in progress')">In progress</button>
+            </div>
+            <div class="input-group input-group-sm" style="max-width: 260px;">
+                <span class="input-group-text bg-transparent border-end-0 text-muted"><i class="bi bi-search"></i></span>
+                <input type="search" id="chapter-search-input" class="form-control border-start-0" placeholder="Search chapters..." aria-label="Search chapters" oninput="filterChapters()" />
+            </div>
         </div>
         <div class="row" id="chapters-row"></div>
     `;
@@ -419,12 +425,14 @@ function renderChapters(subjectKey) {
       actionHtml = `<button class="btn btn-primary-custom w-100 action-btn">${startLabel}</button>`;
     }
 
+    const cleanChapName = chapId.replace(/_/g, " ");
     col.dataset.status = status;
+    col.dataset.title = cleanChapName.toLowerCase();
     col.innerHTML = `
             <div class="card chapter-card h-100 border-0">
                 <div class="card-body d-flex flex-column p-4">
                     <div class="d-flex justify-content-between align-items-start mb-2">
-                        <h5 class="card-title fw-bold text-dark mb-0">${chapId}</h5>
+                        <h5 class="card-title fw-bold text-dark mb-0">${cleanChapName}</h5>
                         ${statusChip}
                     </div>
                     ${metaHtml}
@@ -461,10 +469,13 @@ function setChapterFilter(mode) {
 }
 
 function filterChapters() {
+  const query = (document.getElementById("chapter-search-input")?.value || "").trim().toLowerCase();
   document.querySelectorAll("#chapters-row .chapter-col").forEach((col) => {
     const status = col.dataset.status;
-    col.style.display =
-      chapterFilterMode === "all" || chapterFilterMode === status ? "" : "none";
+    const title = col.dataset.title || "";
+    const matchStatus = chapterFilterMode === "all" || chapterFilterMode === status;
+    const matchSearch = !query || title.includes(query);
+    col.style.display = matchStatus && matchSearch ? "" : "none";
   });
 }
 
@@ -1148,6 +1159,7 @@ function renderLeaderboardHTML(container, data) {
  * UPDATED: Advanced UPSC Performance Review
  */
 async function renderReviewMode(resultData) {
+  document.body.classList.remove("exam-focus-mode");
   trackEvent("review_viewed", { chapter: currentChapterName });
 
   // Pre-fetch stats to ensure they are available for community comparison
@@ -2042,10 +2054,13 @@ function renderReviewQuestions(filterType) {
           optionsHtml += `<div class="${optionClass}">${icon} <span class="ms-1">${sanitizeHTML(opt)}</span></div>`;
         });
 
-        // Time Badge Logic
+        // Time Badge Logic (flag slow >2m questions in amber)
         const timeSec = (questionTimeSpent && questionTimeSpent[index]) ? Math.round(questionTimeSpent[index]) : 0;
         const timeLabel = timeSec < 60 ? `${timeSec}s` : `${Math.floor(timeSec/60)}m ${timeSec%60}s`;
-        const timeBadge = `<span class="badge bg-light text-dark border ms-2">⏱ ${timeLabel}</span>`;
+        const isSlowTime = timeSec >= 120;
+        const timeBadge = isSlowTime
+          ? `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-2 review-time-badge" title="Took 2 minutes or longer">⏱ ${timeLabel} · Slow</span>`
+          : `<span class="badge surface-subtle border ms-2 review-time-badge">⏱ ${timeLabel}</span>`;
 
         // Subject Badge Logic
         const subjectBadge = question.subject ? `<span class="badge bg-success-subtle text-success ms-2">📚 ${question.subject}</span>` : "";
@@ -2224,6 +2239,8 @@ function toggleTimer() {
 
 let paletteFilterMode = "all";
 let questionFontScale = 1;
+let practiceAutoAdvance = false;
+let autoAdvanceTimerId = null;
 
 function adjustQuestionFontSize(delta) {
   questionFontScale = Math.min(1.3, Math.max(0.85, +(questionFontScale + delta * 0.08).toFixed(2)));
@@ -2242,13 +2259,16 @@ function setPaletteFilter(mode) {
 function renderQuizLayout(title) {
   document.body.classList.add("exam-focus-mode");
   paletteFilterMode = "all";
+  const cleanTitle = (title || "Test").replace(/_/g, " ");
 
   const examTitleEl = document.getElementById("exam-header-title");
-  if (examTitleEl) examTitleEl.textContent = title || "Test";
+  if (examTitleEl) examTitleEl.textContent = cleanTitle;
   const examSubmitBtn = document.getElementById("exam-header-submit-btn");
   if (examSubmitBtn) {
     examSubmitBtn.classList.remove("d-none");
     examSubmitBtn.style.display = "";
+    examSubmitBtn.textContent = "Submit";
+    examSubmitBtn.onclick = () => submitAll(false);
   }
 
   const quizBackBtn = document.getElementById("quiz-back-btn");
@@ -2258,8 +2278,13 @@ function renderQuizLayout(title) {
 
   document.getElementById("quiz-content").innerHTML = `
         <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
-            <h4 class="fw-bold text-primary m-0">${title}</h4>
-            <div class="d-flex gap-2 flex-wrap">
+            <h4 class="fw-bold text-primary m-0">${cleanTitle}</h4>
+            <div class="d-flex gap-2 align-items-center flex-wrap">
+                ${quizMode === "practice" ? `
+                <label class="form-check form-switch m-0 d-inline-flex align-items-center gap-2 px-2 py-1 rounded border surface-subtle small fw-semibold" title="Automatically advance after answering in Practice mode">
+                    <input class="form-check-input m-0" type="checkbox" id="practice-auto-advance-toggle" ${practiceAutoAdvance ? "checked" : ""} onchange="practiceAutoAdvance = this.checked">
+                    <span>Auto-next</span>
+                </label>` : ""}
                 <button id="bookmark-btn" class="btn btn-outline-secondary" onclick="toggleBookmark()" type="button" title="Save to bookmarks">
                     <i class="bi bi-bookmark-star"></i>
                     <span id="bookmark-label">Bookmark</span>
@@ -2432,8 +2457,17 @@ function renderQuestion() {
         if (!userAnswers[currentQuestionIndex])
           userAnswers[currentQuestionIndex] = {};
         userAnswers[currentQuestionIndex].answer = idx;
-        if (quizMode === "practice") renderQuestion();
-        else {
+        if (quizMode === "practice") {
+          renderQuestion();
+          if (practiceAutoAdvance && currentQuestionIndex < currentQuizData.length - 1) {
+            clearTimeout(autoAdvanceTimerId);
+            autoAdvanceTimerId = setTimeout(() => {
+              if (!quizSubmitted && quizMode === "practice" && currentQuestionIndex < currentQuizData.length - 1) {
+                navigateQuestions(1);
+              }
+            }, 900);
+          }
+        } else {
           updateNavHighlights();
           updatePaletteCounters();
         }
@@ -2686,7 +2720,7 @@ function renderNavInto(containerId) {
   const fragment = document.createDocumentFragment();
   currentQuizData.forEach((_, i) => {
     const item = document.createElement("div");
-    item.className = "nav-item shadow-sm nav-item-animate";
+    item.className = "nav-item nav-item-animate";
     item.textContent = i + 1;
     item.style.setProperty("--animation-delay", `${i * 30}ms`);
 
@@ -2721,7 +2755,7 @@ function updateNavHighlights() {
   containers.forEach((container) => {
     if (!container) return;
     container.querySelectorAll(".nav-item").forEach((item, i) => {
-      item.className = "nav-item shadow-sm";
+      item.className = "nav-item";
       if (i === currentQuestionIndex) item.classList.add("active");
 
       const uAns = userAnswers[i];
@@ -2912,6 +2946,29 @@ function submitAll(forceSubmit = false) {
   };
 
   actionsDiv.appendChild(reviewBtn);
+
+  if (incorrect > 0) {
+    const reviewMistakesBtn = document.createElement("button");
+    reviewMistakesBtn.className = "btn btn-outline-primary px-4";
+    reviewMistakesBtn.innerHTML = `<i class="bi bi-funnel me-1"></i>Review Mistakes (${incorrect})`;
+    reviewMistakesBtn.onclick = async () => {
+      const subjectPrefix = currentSubject.replace(/\s+/g, "_") + "_";
+      const originalChapId = currentChapterId.replace(subjectPrefix, "");
+      await loadQuiz(
+        currentSubject,
+        originalChapId,
+        encodeURIComponent(currentChapterName),
+        true,
+        resultObject,
+        "chapters"
+      );
+      if (typeof filterReviewQuestions === "function") {
+        const incorrectFilterBtn = document.querySelector("#review-filter-group [data-filter='incorrect'], button[onclick*=\"'incorrect'\"]");
+        filterReviewQuestions("incorrect", incorrectFilterBtn || null);
+      }
+    };
+    actionsDiv.appendChild(reviewMistakesBtn);
+  }
 
   const backBtn = document.createElement("button");
   backBtn.className = "btn btn-secondary-custom px-4 shadow";

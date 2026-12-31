@@ -367,6 +367,18 @@ async function loadPracticeQuiz(subject, chapters, limit) {
 }
 
 function setupPracticeLayout() {
+  document.body.classList.add("exam-focus-mode");
+  const cleanPracticeTitle = (practiceChapter || "Practice").replace(/_/g, " ");
+  const examTitleEl = document.getElementById("exam-header-title");
+  if (examTitleEl) examTitleEl.textContent = cleanPracticeTitle;
+  const examSubmitBtn = document.getElementById("exam-header-submit-btn");
+  if (examSubmitBtn) {
+    examSubmitBtn.classList.remove("d-none");
+    examSubmitBtn.style.display = "";
+    examSubmitBtn.textContent = "Finish";
+    examSubmitBtn.onclick = () => submitPractice();
+  }
+
   const quizBackBtn = document.getElementById("quiz-back-btn");
   if (quizBackBtn) quizBackBtn.textContent = "← Exit";
   const mobilePauseBtn = document.getElementById("mobile-pause-btn");
@@ -374,7 +386,7 @@ function setupPracticeLayout() {
 
   document.getElementById("quiz-content").innerHTML = `
         <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
-            <h4 class="fw-bold text-info m-0">${practiceChapter}</h4>
+            <h4 class="fw-bold text-info m-0">${cleanPracticeTitle}</h4>
             <button id="practice-mark-review-btn" class="btn btn-mark-review" onclick="togglePracticeMarkForReview()" type="button" aria-pressed="false" title="Mark for review">
                 <i class="bi bi-bookmark"></i>
                 <span id="practice-mark-label">Mark for review</span>
@@ -419,10 +431,16 @@ function updatePracticePaletteCounters() {
     }
     if (practiceMarkedForReview[i]) marked++;
   });
-  const left = practiceQuizData.length - answered;
+  const total = practiceQuizData.length || 0;
+  const left = total - answered;
   document.querySelectorAll(".palette-counters").forEach((el) => {
     el.textContent = `${answered} answered · ${marked} marked · ${left} left`;
   });
+  const progressFill = document.getElementById("exam-progress-fill");
+  if (progressFill) {
+    const pct = total > 0 ? Math.round((answered / total) * 100) : 0;
+    progressFill.style.width = `${pct}%`;
+  }
 }
 
 function renderPracticeQuestion() {
@@ -458,7 +476,7 @@ function renderPracticeQuestion() {
             <div class="surety-label">Confidence Level
                 <i class="bi bi-question-circle-fill text-muted ms-1" title="Rate how sure you are. Used for your confidence analytics."></i>
             </div>
-            <div class="surety-matrix shadow-sm" role="radiogroup" aria-label="Confidence Level">
+            <div class="surety-matrix" role="radiogroup" aria-label="Confidence Level">
                 <div class="surety-opt ${currentSurety === 100 ? 'selected' : ''}" data-val="100" role="radio" tabindex="0" aria-checked="${currentSurety === 100}" aria-label="100% Sure"
                 onkeydown="if(event.key==='Enter'||event.key===' '){this.click(); event.preventDefault();}"><span class="surety-pct">100%</span><span class="surety-word">Sure</span></div>
                 <div class="surety-opt ${currentSurety === 75 ? 'selected' : ''}" data-val="75" role="radio" tabindex="0" aria-checked="${currentSurety === 75}" aria-label="75% Fairly sure"
@@ -486,7 +504,7 @@ function renderPracticeQuestion() {
 
   q.options.forEach((opt, idx) => {
     const label = document.createElement("label");
-    label.className = "option shadow-sm";
+    label.className = "option";
     const isSelected = isAnswered && answeredIdx === idx;
     if (isSelected) label.classList.add("selected");
 
@@ -496,11 +514,16 @@ function renderPracticeQuestion() {
       if (isSelected && idx !== cIdx) label.classList.add("incorrect");
     }
 
+    const keyLetter = String.fromCharCode(65 + idx);
     const formattedOpt =
       typeof TextFormatter !== "undefined" && TextFormatter.formatQuestionText
         ? TextFormatter.formatQuestionText(opt)
         : opt;
-    label.innerHTML = `<input type="radio" name="pQ" value="${idx}" ${isSelected ? "checked" : ""} ${practiceSubmitted || isAnswered ? "disabled" : ""}><span>${formattedOpt}</span>`;
+    label.innerHTML = `
+      <input type="radio" class="visually-hidden" name="pQ" value="${idx}" ${isSelected ? "checked" : ""} ${practiceSubmitted || isAnswered ? "disabled" : ""}>
+      <span class="option-keycap" aria-hidden="true">${keyLetter}</span>
+      <span class="option-text">${formattedOpt}</span>
+    `;
 
     if (!practiceSubmitted && !isAnswered) {
       label.querySelector("input").onchange = () => {

@@ -489,9 +489,8 @@ function performExitQuiz() {
   updateQuestionTimer();
   saveQuizProgress();
 
-  // Check if we are in Practice Mode
   if (isPracticeMode) {
-    startPracticeSelection(); // Practice configuration page par wapas le jayega
+    showDashboard();
     return;
   }
 
