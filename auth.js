@@ -335,7 +335,7 @@ function setAuthMode(mode) {
   }
   if (pwIcon) pwIcon.className = "bi bi-eye-slash";
 
-  if (title) title.textContent = isRegistering ? "Create Account" : "Welcome Back!";
+  if (title) title.textContent = isRegistering ? "Create Account" : "Sign in to your account";
   if (sub) sub.textContent = isRegistering ? "Join us to start practicing." : "Login to access your dashboard.";
   if (btn) btn.textContent = isRegistering ? "Register" : "Login";
   if (forgotLink) forgotLink.style.display = isRegistering ? "none" : "";

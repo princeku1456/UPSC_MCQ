@@ -2524,7 +2524,7 @@ function renderQuestion() {
   if (reveal && question.explanation) {
     const exp = document.createElement("div");
     exp.className = "explanation shadow-sm mt-3";
-    exp.innerHTML = `<strong>💡 Explanation:</strong> <br>${question.explanation}`;
+    exp.innerHTML = `<strong><i class="bi bi-lightbulb-fill text-warning me-1"></i>Explanation:</strong> <br>${question.explanation}`;
     div.appendChild(exp);
   }
 
@@ -2547,11 +2547,11 @@ function showFeedbackText(correctIndex) {
   const resultDiv = document.getElementById("question-feedback");
   const uAns = userAnswers[currentQuestionIndex];
   if (uAns && uAns.answer === correctIndex)
-    resultDiv.innerHTML = `<h5 class="text-success fw-bold">Correct! 🎉</h5>`;
+    resultDiv.innerHTML = `<h5 class="text-success fw-bold"><i class="bi bi-check-circle-fill me-1"></i>Correct</h5>`;
   else if (uAns)
-    resultDiv.innerHTML = `<h5 class="text-danger fw-bold">Incorrect. ❌</h5>`;
+    resultDiv.innerHTML = `<h5 class="text-danger fw-bold"><i class="bi bi-x-circle-fill me-1"></i>Incorrect</h5>`;
   else
-    resultDiv.innerHTML = `<h5 class="text-secondary fw-bold">Unattempted. ⚪</h5>`;
+    resultDiv.innerHTML = `<h5 class="text-secondary fw-bold"><i class="bi bi-dash-circle me-1"></i>Unattempted</h5>`;
 }
 
 function updateButtonStates() {
@@ -3630,11 +3630,11 @@ function answerBookmark(id, selectedIndex) {
     const isCorrect = selectedIndex === correctIndex;
     feedback.innerHTML = `
       <div class="explanation shadow-sm mt-3">
-        <strong>${isCorrect ? "✅ Correct!" : "❌ Incorrect."}</strong>
+        <strong><i class="bi ${isCorrect ? "bi-check-circle-fill text-success" : "bi-x-circle-fill text-danger"} me-1"></i>${isCorrect ? "Correct" : "Incorrect"}</strong>
         <div class="mt-1 small"><strong>Correct answer:</strong> ${
           bookmark.options[correctIndex]
         }</div>
-        <div class="mt-1 small"><strong>💡 Explanation:</strong> ${
+        <div class="mt-1 small"><strong><i class="bi bi-lightbulb-fill text-warning me-1"></i>Explanation:</strong> ${
           bookmark.explanation || "No explanation."
         }</div>
       </div>`;
