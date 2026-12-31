@@ -188,10 +188,6 @@ function showPendingApproval(status, email) {
     if (icon) icon.className = "bi bi-shield-x text-danger";
     if (title) title.textContent = "Access Not Approved";
     if (msg) msg.textContent = "Your account request was declined by an administrator. Please contact support if you believe this is an error.";
-  } else if (status === "unverified_pending") {
-    if (icon) icon.className = "bi bi-envelope-exclamation text-warning";
-    if (title) title.textContent = "Verification & Admin Approval Required";
-    if (msg) msg.textContent = "Please verify your email address (check your inbox/spam) and wait for an administrator to approve your account before accessing tests.";
   } else {
     if (icon) icon.className = "bi bi-hourglass-split text-warning";
     if (title) title.textContent = "Account Pending Approval";
@@ -213,12 +209,6 @@ async function checkApprovalStatus() {
   if (!freshUser) return showHome();
 
   const status = await checkUserApproval(freshUser);
-  if (!freshUser.emailVerified) {
-    isUserApproved = false;
-    showPendingApproval("unverified_pending", freshUser.email);
-    toastr.info("Email not verified yet. Please verify your email and wait for admin approval.");
-    return;
-  }
   if (status === "approved") {
     isUserApproved = true;
     toastr.success("Your account has been approved!");
@@ -249,12 +239,6 @@ auth.onAuthStateChanged((user) => {
         }
         currentUser = freshUser;
         const approvalStatus = await checkUserApproval(freshUser);
-        if (!freshUser.emailVerified) {
-          isUserApproved = false;
-          showPendingApproval("unverified_pending", freshUser.email);
-          hideGlobalLoader();
-          return;
-        }
         if (approvalStatus !== "approved") {
           isUserApproved = false;
           showPendingApproval(approvalStatus, freshUser.email);
@@ -451,17 +435,10 @@ document.getElementById("auth-form").addEventListener("submit", (e) => {
         } catch (err) {
           console.error("Could not create user approval record:", err);
         }
-        try {
-          await newUser.sendEmailVerification();
-        } catch (err) {
-          console.warn("Verification email error:", err);
-        }
         registrationInProgress = false;
         document.getElementById("auth-password").value = "";
-        showPendingApproval("unverified_pending", newUser.email || email);
-        toastr.success(
-          "Account created! Verify your email and wait for admin approval."
-        );
+        showPendingApproval("pending", newUser.email || email);
+        toastr.success("Account created! Waiting for admin approval.");
       })
       .catch((err) => {
         registrationInProgress = false;
@@ -474,11 +451,7 @@ document.getElementById("auth-form").addEventListener("submit", (e) => {
         const u = userCredential.user;
         currentUser = u;
         const approvalStatus = await checkUserApproval(u);
-        if (!u.emailVerified) {
-          isUserApproved = false;
-          showPendingApproval("unverified_pending", u.email);
-          toastr.info("Please verify your email and wait for admin approval.");
-        } else if (approvalStatus !== "approved") {
+        if (approvalStatus !== "approved") {
           isUserApproved = false;
           showPendingApproval(approvalStatus, u.email);
         } else {
@@ -540,7 +513,8 @@ function setActiveNav(navId) {
 }
 
 function handleLogoClick() {
-  if (currentUser && currentUser.emailVerified) showDashboard();
+  if (currentUser && isUserApproved) showDashboard();
+  else if (currentUser) showPendingApproval("pending", currentUser.email);
   else showHome();
 }
 
@@ -567,7 +541,7 @@ function showHome() {
 }
 
 function showDashboard() {
-  if (!currentUser || !currentUser.emailVerified) return showHome();
+  if (!currentUser) return showHome();
   if (!isUserApproved) return showPendingApproval("pending", currentUser.email);
   isPracticeMode = false;
   hideAllSections();
@@ -580,7 +554,7 @@ function showDashboard() {
 }
 
 function showPerformance() {
-  if (!currentUser || !currentUser.emailVerified) return showHome();
+  if (!currentUser) return showHome();
   if (!isUserApproved) return showPendingApproval("pending", currentUser.email);
   isPracticeMode = false;
   hideAllSections();
@@ -593,7 +567,7 @@ function showPerformance() {
 }
 
 function showTestSelection() {
-  if (!currentUser || !currentUser.emailVerified) return showHome();
+  if (!currentUser) return showHome();
   if (!isUserApproved) return showPendingApproval("pending", currentUser.email);
   isPracticeMode = false;
   hideAllSections();
