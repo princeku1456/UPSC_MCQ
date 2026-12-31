@@ -333,11 +333,17 @@ function renderChapters(subjectKey) {
                 <i class="bi bi-journal-text me-1"></i>Create Revision Test
             </button>
         </div>
-        <div class="d-flex flex-wrap gap-2 mb-4" role="group" aria-label="Filter chapters">
-            <button class="btn btn-sm ${chapterFilterMode === "all" ? "btn-primary-custom" : "btn-outline-secondary"}" onclick="setChapterFilter('all')">All</button>
-            <button class="btn btn-sm ${chapterFilterMode === "new" ? "btn-primary-custom" : "btn-outline-secondary"}" onclick="setChapterFilter('new')">New</button>
-            <button class="btn btn-sm ${chapterFilterMode === "completed" ? "btn-primary-custom" : "btn-outline-secondary"}" onclick="setChapterFilter('completed')">Completed</button>
-            <button class="btn btn-sm ${chapterFilterMode === "in progress" ? "btn-primary-custom" : "btn-outline-secondary"}" onclick="setChapterFilter('in progress')">In progress</button>
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+            <div class="d-flex flex-wrap gap-2" role="group" aria-label="Filter chapters">
+                <button class="btn btn-sm ${chapterFilterMode === "all" ? "btn-primary-custom" : "btn-outline-secondary"}" onclick="setChapterFilter('all')">All</button>
+                <button class="btn btn-sm ${chapterFilterMode === "new" ? "btn-primary-custom" : "btn-outline-secondary"}" onclick="setChapterFilter('new')">New</button>
+                <button class="btn btn-sm ${chapterFilterMode === "completed" ? "btn-primary-custom" : "btn-outline-secondary"}" onclick="setChapterFilter('completed')">Completed</button>
+                <button class="btn btn-sm ${chapterFilterMode === "in progress" ? "btn-primary-custom" : "btn-outline-secondary"}" onclick="setChapterFilter('in progress')">In progress</button>
+            </div>
+            <div class="input-group input-group-sm" style="max-width: 260px;">
+                <span class="input-group-text bg-transparent border-end-0 text-muted"><i class="bi bi-search"></i></span>
+                <input type="search" id="chapter-search-input" class="form-control border-start-0" placeholder="Search chapters..." aria-label="Search chapters" oninput="filterChapters()" />
+            </div>
         </div>
         <div class="row" id="chapters-row"></div>
     `;
@@ -419,12 +425,14 @@ function renderChapters(subjectKey) {
       actionHtml = `<button class="btn btn-primary-custom w-100 action-btn">${startLabel}</button>`;
     }
 
+    const cleanChapName = chapId.replace(/_/g, " ");
     col.dataset.status = status;
+    col.dataset.title = cleanChapName.toLowerCase();
     col.innerHTML = `
             <div class="card chapter-card h-100 border-0">
                 <div class="card-body d-flex flex-column p-4">
                     <div class="d-flex justify-content-between align-items-start mb-2">
-                        <h5 class="card-title fw-bold text-dark mb-0">${chapId}</h5>
+                        <h5 class="card-title fw-bold text-dark mb-0">${cleanChapName}</h5>
                         ${statusChip}
                     </div>
                     ${metaHtml}
@@ -461,10 +469,13 @@ function setChapterFilter(mode) {
 }
 
 function filterChapters() {
+  const query = (document.getElementById("chapter-search-input")?.value || "").trim().toLowerCase();
   document.querySelectorAll("#chapters-row .chapter-col").forEach((col) => {
     const status = col.dataset.status;
-    col.style.display =
-      chapterFilterMode === "all" || chapterFilterMode === status ? "" : "none";
+    const title = col.dataset.title || "";
+    const matchStatus = chapterFilterMode === "all" || chapterFilterMode === status;
+    const matchSearch = !query || title.includes(query);
+    col.style.display = matchStatus && matchSearch ? "" : "none";
   });
 }
 
@@ -1148,6 +1159,7 @@ function renderLeaderboardHTML(container, data) {
  * UPDATED: Advanced UPSC Performance Review
  */
 async function renderReviewMode(resultData) {
+  document.body.classList.remove("exam-focus-mode");
   trackEvent("review_viewed", { chapter: currentChapterName });
 
   // Pre-fetch stats to ensure they are available for community comparison
@@ -2042,10 +2054,13 @@ function renderReviewQuestions(filterType) {
           optionsHtml += `<div class="${optionClass}">${icon} <span class="ms-1">${sanitizeHTML(opt)}</span></div>`;
         });
 
-        // Time Badge Logic
+        // Time Badge Logic (flag slow >2m questions in amber)
         const timeSec = (questionTimeSpent && questionTimeSpent[index]) ? Math.round(questionTimeSpent[index]) : 0;
         const timeLabel = timeSec < 60 ? `${timeSec}s` : `${Math.floor(timeSec/60)}m ${timeSec%60}s`;
-        const timeBadge = `<span class="badge bg-light text-dark border ms-2">⏱ ${timeLabel}</span>`;
+        const isSlowTime = timeSec >= 120;
+        const timeBadge = isSlowTime
+          ? `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-2 review-time-badge" title="Took 2 minutes or longer">⏱ ${timeLabel} · Slow</span>`
+          : `<span class="badge surface-subtle border ms-2 review-time-badge">⏱ ${timeLabel}</span>`;
 
         // Subject Badge Logic
         const subjectBadge = question.subject ? `<span class="badge bg-success-subtle text-success ms-2">📚 ${question.subject}</span>` : "";
@@ -2222,7 +2237,40 @@ function toggleTimer() {
   }
 }
 
+let paletteFilterMode = "all";
+let questionFontScale = 1;
+let practiceAutoAdvance = false;
+let autoAdvanceTimerId = null;
+
+function adjustQuestionFontSize(delta) {
+  questionFontScale = Math.min(1.3, Math.max(0.85, +(questionFontScale + delta * 0.08).toFixed(2)));
+  const qs = document.getElementById("quiz-section");
+  if (qs) qs.style.setProperty("--q-font-scale", questionFontScale);
+}
+
+function setPaletteFilter(mode) {
+  paletteFilterMode = mode || "all";
+  document.querySelectorAll(".palette-filter-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.filter === paletteFilterMode);
+  });
+  updateNavHighlights();
+}
+
 function renderQuizLayout(title) {
+  document.body.classList.add("exam-focus-mode");
+  paletteFilterMode = "all";
+  const cleanTitle = (title || "Test").replace(/_/g, " ");
+
+  const examTitleEl = document.getElementById("exam-header-title");
+  if (examTitleEl) examTitleEl.textContent = cleanTitle;
+  const examSubmitBtn = document.getElementById("exam-header-submit-btn");
+  if (examSubmitBtn) {
+    examSubmitBtn.classList.remove("d-none");
+    examSubmitBtn.style.display = "";
+    examSubmitBtn.textContent = "Submit";
+    examSubmitBtn.onclick = () => submitAll(false);
+  }
+
   const quizBackBtn = document.getElementById("quiz-back-btn");
   if (quizBackBtn) quizBackBtn.textContent = "← Exit";
   const mobilePauseBtn = document.getElementById("mobile-pause-btn");
@@ -2230,8 +2278,13 @@ function renderQuizLayout(title) {
 
   document.getElementById("quiz-content").innerHTML = `
         <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
-            <h4 class="fw-bold text-primary m-0">${title}</h4>
-            <div class="d-flex gap-2 flex-wrap">
+            <h4 class="fw-bold text-primary m-0">${cleanTitle}</h4>
+            <div class="d-flex gap-2 align-items-center flex-wrap">
+                ${quizMode === "practice" ? `
+                <label class="form-check form-switch m-0 d-inline-flex align-items-center gap-2 px-2 py-1 rounded border surface-subtle small fw-semibold" title="Automatically advance after answering in Practice mode">
+                    <input class="form-check-input m-0" type="checkbox" id="practice-auto-advance-toggle" ${practiceAutoAdvance ? "checked" : ""} onchange="practiceAutoAdvance = this.checked">
+                    <span>Auto-next</span>
+                </label>` : ""}
                 <button id="bookmark-btn" class="btn btn-outline-secondary" onclick="toggleBookmark()" type="button" title="Save to bookmarks">
                     <i class="bi bi-bookmark-star"></i>
                     <span id="bookmark-label">Bookmark</span>
@@ -2247,10 +2300,10 @@ function renderQuizLayout(title) {
             <button id="prev-btn" class="btn btn-secondary-custom px-4">Previous</button>
             <div class="quiz-action-spacer"></div>
             <button id="clear-btn" class="btn btn-outline-secondary px-4">Clear</button>
-            <button id="next-btn" class="btn btn-primary-custom px-4">Save &amp; Next</button>
+            <button id="next-btn" class="btn btn-primary-custom px-4">Next &rarr;</button>
         </div>
         <div class="keyboard-hint small text-muted mt-2 text-center d-none d-md-block">
-            <i class="bi bi-keyboard me-1"></i>1–4 / A–D answer · N/P navigate · M mark · C clear · Shift+S submit
+            <i class="bi bi-keyboard me-1"></i>1–4 / A–D answer · Shift+1–4 confidence · N/P navigate · M mark · C clear · Shift+S submit
         </div>
         <div id="question-feedback" class="mt-3 text-center"></div>
         <div id="result" class="mt-4 text-center"></div>
@@ -2264,6 +2317,11 @@ function renderQuizLayout(title) {
         <button id="timer-pause-btn" class="btn btn-sm btn-secondary-custom fw-bold mt-3" onclick="toggleTimer()" type="button">
             <i class="bi bi-pause-fill"></i> ${quizMode === "exam" ? `Pause (${MARKING_SCHEME.maxPauses} left)` : "Pause"}
         </button>
+    </div>
+    <div class="palette-filter-bar" role="group" aria-label="Filter question palette">
+        <button type="button" class="palette-filter-btn active" data-filter="all" onclick="setPaletteFilter('all')">All</button>
+        <button type="button" class="palette-filter-btn" data-filter="unattempted" onclick="setPaletteFilter('unattempted')">Left</button>
+        <button type="button" class="palette-filter-btn" data-filter="marked" onclick="setPaletteFilter('marked')">Marked</button>
     </div>
     <div id="nav-container" class="nav-grid"></div>
     <div class="visually-hidden" id="timer-announce" aria-live="polite"></div>
@@ -2312,13 +2370,24 @@ function paletteLegendHTML() {
 function updatePaletteCounters() {
   let answered = 0;
   let marked = 0;
+  const total = currentQuizData.length || 0;
   currentQuizData.forEach((q, i) => {
     if (isValidAnswer(userAnswers[i])) answered++;
     if (markedForReview[i]) marked++;
   });
-  const left = currentQuizData.length - answered;
+  const left = total - answered;
   document.querySelectorAll(".palette-counters").forEach((el) => {
     el.textContent = `${answered} answered · ${marked} marked · ${left} left`;
+  });
+  const progressFill = document.getElementById("exam-progress-fill");
+  if (progressFill) {
+    const pct = total > 0 ? Math.round((answered / total) * 100) : 0;
+    progressFill.style.width = `${pct}%`;
+  }
+  document.querySelectorAll(".palette-filter-btn").forEach((btn) => {
+    if (btn.dataset.filter === "all") btn.textContent = `All (${total})`;
+    else if (btn.dataset.filter === "unattempted") btn.textContent = `Left (${left})`;
+    else if (btn.dataset.filter === "marked") btn.textContent = `Marked (${marked})`;
   });
 }
 
@@ -2365,13 +2434,18 @@ function renderQuestion() {
 
   question.options.forEach((opt, idx) => {
     const label = document.createElement("label");
-    label.className = "option shadow-sm";
+    label.className = "option";
     const uAns = userAnswers[currentQuestionIndex];
     const isSelected = isValidAnswer(uAns) && uAns.answer === idx;
+    const keyLetter = String.fromCharCode(65 + idx);
 
-    label.innerHTML = `<input type="radio" name="q${currentQuestionIndex}" value="${idx}" ${
-      isSelected ? "checked" : ""
-    } ${reveal ? "disabled" : ""}> <span>${opt}</span>`;
+    label.innerHTML = `
+      <input type="radio" class="visually-hidden" name="q${currentQuestionIndex}" value="${idx}" ${
+        isSelected ? "checked" : ""
+      } ${reveal ? "disabled" : ""}>
+      <span class="option-keycap" aria-hidden="true">${keyLetter}</span>
+      <span class="option-text">${opt}</span>
+    `;
     if (isSelected) label.classList.add("selected");
 
     if (reveal) {
@@ -2383,8 +2457,20 @@ function renderQuestion() {
         if (!userAnswers[currentQuestionIndex])
           userAnswers[currentQuestionIndex] = {};
         userAnswers[currentQuestionIndex].answer = idx;
-        if (quizMode === "practice") renderQuestion();
-        updateNavHighlights();
+        if (quizMode === "practice") {
+          renderQuestion();
+          if (practiceAutoAdvance && currentQuestionIndex < currentQuizData.length - 1) {
+            clearTimeout(autoAdvanceTimerId);
+            autoAdvanceTimerId = setTimeout(() => {
+              if (!quizSubmitted && quizMode === "practice" && currentQuestionIndex < currentQuizData.length - 1) {
+                navigateQuestions(1);
+              }
+            }, 900);
+          }
+        } else {
+          updateNavHighlights();
+          updatePaletteCounters();
+        }
         saveQuizProgress();
       });
 
@@ -2417,9 +2503,9 @@ function renderQuestion() {
   suretyDiv.innerHTML = `
     <div class="surety-label">
       Confidence Level
-      <i class="bi bi-question-circle-fill text-muted ms-1" title="Rate how sure you are. Used for your confidence analytics."></i>
+      <i class="bi bi-question-circle-fill text-muted ms-1" title="Rate how sure you are (Shift+1 to Shift+4). Used for your confidence analytics."></i>
     </div>
-    <div class="surety-matrix shadow-sm" role="radiogroup" aria-label="Confidence Level">
+    <div class="surety-matrix" role="radiogroup" aria-label="Confidence Level">
       ${suretyOptions
         .map(
           (o) => `
@@ -2579,7 +2665,18 @@ function handleQuizKeydown(e) {
     return;
   }
 
-  if (hasModifier) return;
+  const confShiftMap = { "!": 100, "@": 75, "#": 50, "$": 0, "1": 100, "2": 75, "3": 50, "4": 0 };
+  if (e.shiftKey && !hasModifier && key in confShiftMap) {
+    e.preventDefault();
+    if (!userAnswers[currentQuestionIndex])
+      userAnswers[currentQuestionIndex] = {};
+    userAnswers[currentQuestionIndex].surety = confShiftMap[key];
+    renderQuestion();
+    saveQuizProgress();
+    return;
+  }
+
+  if (e.shiftKey || hasModifier) return;
 
   switch (key) {
     case "ArrowRight":
@@ -2623,7 +2720,7 @@ function renderNavInto(containerId) {
   const fragment = document.createDocumentFragment();
   currentQuizData.forEach((_, i) => {
     const item = document.createElement("div");
-    item.className = "nav-item shadow-sm nav-item-animate";
+    item.className = "nav-item nav-item-animate";
     item.textContent = i + 1;
     item.style.setProperty("--animation-delay", `${i * 30}ms`);
 
@@ -2658,7 +2755,7 @@ function updateNavHighlights() {
   containers.forEach((container) => {
     if (!container) return;
     container.querySelectorAll(".nav-item").forEach((item, i) => {
-      item.className = "nav-item shadow-sm";
+      item.className = "nav-item";
       if (i === currentQuestionIndex) item.classList.add("active");
 
       const uAns = userAnswers[i];
@@ -2672,6 +2769,11 @@ function updateNavHighlights() {
       } else {
         if (isValidAnswer(uAns)) item.classList.add("attempted");
         if (isMarked) item.classList.add("marked-nav");
+        if (paletteFilterMode === "unattempted" && isValidAnswer(uAns)) {
+          item.classList.add("palette-hidden");
+        } else if (paletteFilterMode === "marked" && !isMarked) {
+          item.classList.add("palette-hidden");
+        }
       }
 
       // Descriptive state for screen readers (P1-9)
@@ -2845,6 +2947,29 @@ function submitAll(forceSubmit = false) {
 
   actionsDiv.appendChild(reviewBtn);
 
+  if (incorrect > 0) {
+    const reviewMistakesBtn = document.createElement("button");
+    reviewMistakesBtn.className = "btn btn-outline-primary px-4";
+    reviewMistakesBtn.innerHTML = `<i class="bi bi-funnel me-1"></i>Review Mistakes (${incorrect})`;
+    reviewMistakesBtn.onclick = async () => {
+      const subjectPrefix = currentSubject.replace(/\s+/g, "_") + "_";
+      const originalChapId = currentChapterId.replace(subjectPrefix, "");
+      await loadQuiz(
+        currentSubject,
+        originalChapId,
+        encodeURIComponent(currentChapterName),
+        true,
+        resultObject,
+        "chapters"
+      );
+      if (typeof filterReviewQuestions === "function") {
+        const incorrectFilterBtn = document.querySelector("#review-filter-group [data-filter='incorrect'], button[onclick*=\"'incorrect'\"]");
+        filterReviewQuestions("incorrect", incorrectFilterBtn || null);
+      }
+    };
+    actionsDiv.appendChild(reviewMistakesBtn);
+  }
+
   const backBtn = document.createElement("button");
   backBtn.className = "btn btn-secondary-custom px-4 shadow";
   backBtn.innerHTML = '<i class="bi bi-arrow-left me-1"></i>Back to chapters';
@@ -2876,7 +3001,7 @@ function submitAll(forceSubmit = false) {
   }
 
   // Hide active quiz controls and question container so Result View is front-and-center
-  ["final-submit-btn", "prev-btn", "next-btn", "clear-btn", "question-container", "question-feedback", "bookmark-btn", "mark-review-btn"].forEach((id) => {
+  ["final-submit-btn", "prev-btn", "next-btn", "clear-btn", "question-container", "question-feedback", "bookmark-btn", "mark-review-btn", "exam-header-submit-btn", "mobile-pause-btn"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.style.display = "none";
   });
@@ -3220,7 +3345,7 @@ async function loadUserBookmarks() {
       .collection("bookmarks")
       .where("userId", "==", currentUser.uid)
       .get();
-    userBookmarks = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    userBookmarks = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
     userBookmarks.sort((a, b) => (b.savedAtMs || 0) - (a.savedAtMs || 0));
   } catch (e) {
     console.error("Failed to load bookmarks:", e);
@@ -3361,6 +3486,10 @@ function updateBookmarkButton() {
 
 async function showBookmarks() {
   await loadUserBookmarks();
+  renderBookmarksView();
+}
+
+function renderBookmarksView() {
   const bookmarks = userBookmarks;
   const container = document.getElementById("test-content-container");
   hideAllSections();
@@ -3385,16 +3514,19 @@ async function showBookmarks() {
     return;
   }
 
+  const prevSearch = document.getElementById("bookmark-search")?.value || "";
+  const prevSubj = document.getElementById("bookmark-subject-filter")?.value || "all";
+
   const subjects = [...new Set(bookmarks.map((b) => b.subject).filter(Boolean))].sort();
   const subjectOptions = subjects
-    .map((s) => `<option value="${s}">${s}</option>`)
+    .map((s) => `<option value="${s}" ${s === prevSubj ? "selected" : ""}>${s}</option>`)
     .join("");
 
   container.innerHTML = `
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
       <div>
         <h4 class="fw-bold section-title mb-1">My Bookmarks</h4>
-        <p class="text-muted small mb-0">${bookmarks.length} saved question${bookmarks.length === 1 ? "" : "s"} for targeted revision</p>
+        <p class="text-muted small mb-0" id="bookmarks-count-label">${bookmarks.length} saved question${bookmarks.length === 1 ? "" : "s"} for targeted revision</p>
       </div>
       <button class="btn btn-primary-custom shadow-sm" onclick="practiceFilteredBookmarks()">
         <i class="bi bi-play-fill me-1"></i>Practice as Mini-Quiz
@@ -3402,7 +3534,7 @@ async function showBookmarks() {
     </div>
     <div class="row g-2 mb-4">
       <div class="col-md-7">
-        <input id="bookmark-search" type="search" class="form-control" placeholder="Search bookmarked questions..." oninput="filterBookmarksList()">
+        <input id="bookmark-search" type="search" class="form-control" placeholder="Search bookmarked questions..." value="${prevSearch.replace(/"/g, "&quot;")}" oninput="filterBookmarksList()">
       </div>
       <div class="col-md-5">
         <select id="bookmark-subject-filter" class="form-select" onchange="filterBookmarksList()">
@@ -3528,13 +3660,27 @@ function answerBookmark(id, selectedIndex) {
 }
 
 async function removeBookmark(id) {
-  if (!id) return;
+  if (!id || id === "undefined") {
+    toastr.error("Invalid bookmark ID.");
+    return;
+  }
+  const card = document.getElementById(`bookmark-${id}`);
+  const delBtn = card ? card.querySelector("button[onclick*='removeBookmark']") : null;
+  if (delBtn) delBtn.disabled = true;
+
   try {
     await getDb().collection("bookmarks").doc(id).delete();
     userBookmarks = userBookmarks.filter((b) => b.id !== id);
-    showBookmarks();
+    updateBookmarkButton();
+    renderBookmarksView();
+    toastr.info("Bookmark removed");
   } catch (e) {
-    console.error(e);
-    toastr.error("Failed to remove bookmark.");
+    console.error("Failed to remove bookmark:", e);
+    if (delBtn) delBtn.disabled = false;
+    if (e && e.code === "permission-denied") {
+      toastr.error("Permission denied by Firestore rules when deleting bookmark.");
+    } else {
+      toastr.error("Failed to remove bookmark.");
+    }
   }
 }
