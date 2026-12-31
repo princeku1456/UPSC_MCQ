@@ -410,6 +410,7 @@ function handleLogoClick() {
 }
 
 function hideAllSections() {
+  document.body.classList.remove("exam-focus-mode");
   const sections = [
     "hero-section",
     "dashboard-section",

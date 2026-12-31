@@ -2222,7 +2222,35 @@ function toggleTimer() {
   }
 }
 
+let paletteFilterMode = "all";
+let questionFontScale = 1;
+
+function adjustQuestionFontSize(delta) {
+  questionFontScale = Math.min(1.3, Math.max(0.85, +(questionFontScale + delta * 0.08).toFixed(2)));
+  const qs = document.getElementById("quiz-section");
+  if (qs) qs.style.setProperty("--q-font-scale", questionFontScale);
+}
+
+function setPaletteFilter(mode) {
+  paletteFilterMode = mode || "all";
+  document.querySelectorAll(".palette-filter-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.filter === paletteFilterMode);
+  });
+  updateNavHighlights();
+}
+
 function renderQuizLayout(title) {
+  document.body.classList.add("exam-focus-mode");
+  paletteFilterMode = "all";
+
+  const examTitleEl = document.getElementById("exam-header-title");
+  if (examTitleEl) examTitleEl.textContent = title || "Test";
+  const examSubmitBtn = document.getElementById("exam-header-submit-btn");
+  if (examSubmitBtn) {
+    examSubmitBtn.classList.remove("d-none");
+    examSubmitBtn.style.display = "";
+  }
+
   const quizBackBtn = document.getElementById("quiz-back-btn");
   if (quizBackBtn) quizBackBtn.textContent = "← Exit";
   const mobilePauseBtn = document.getElementById("mobile-pause-btn");
@@ -2247,10 +2275,10 @@ function renderQuizLayout(title) {
             <button id="prev-btn" class="btn btn-secondary-custom px-4">Previous</button>
             <div class="quiz-action-spacer"></div>
             <button id="clear-btn" class="btn btn-outline-secondary px-4">Clear</button>
-            <button id="next-btn" class="btn btn-primary-custom px-4">Save &amp; Next</button>
+            <button id="next-btn" class="btn btn-primary-custom px-4">Next &rarr;</button>
         </div>
         <div class="keyboard-hint small text-muted mt-2 text-center d-none d-md-block">
-            <i class="bi bi-keyboard me-1"></i>1–4 / A–D answer · N/P navigate · M mark · C clear · Shift+S submit
+            <i class="bi bi-keyboard me-1"></i>1–4 / A–D answer · Shift+1–4 confidence · N/P navigate · M mark · C clear · Shift+S submit
         </div>
         <div id="question-feedback" class="mt-3 text-center"></div>
         <div id="result" class="mt-4 text-center"></div>
@@ -2264,6 +2292,11 @@ function renderQuizLayout(title) {
         <button id="timer-pause-btn" class="btn btn-sm btn-secondary-custom fw-bold mt-3" onclick="toggleTimer()" type="button">
             <i class="bi bi-pause-fill"></i> ${quizMode === "exam" ? `Pause (${MARKING_SCHEME.maxPauses} left)` : "Pause"}
         </button>
+    </div>
+    <div class="palette-filter-bar" role="group" aria-label="Filter question palette">
+        <button type="button" class="palette-filter-btn active" data-filter="all" onclick="setPaletteFilter('all')">All</button>
+        <button type="button" class="palette-filter-btn" data-filter="unattempted" onclick="setPaletteFilter('unattempted')">Left</button>
+        <button type="button" class="palette-filter-btn" data-filter="marked" onclick="setPaletteFilter('marked')">Marked</button>
     </div>
     <div id="nav-container" class="nav-grid"></div>
     <div class="visually-hidden" id="timer-announce" aria-live="polite"></div>
@@ -2312,13 +2345,24 @@ function paletteLegendHTML() {
 function updatePaletteCounters() {
   let answered = 0;
   let marked = 0;
+  const total = currentQuizData.length || 0;
   currentQuizData.forEach((q, i) => {
     if (isValidAnswer(userAnswers[i])) answered++;
     if (markedForReview[i]) marked++;
   });
-  const left = currentQuizData.length - answered;
+  const left = total - answered;
   document.querySelectorAll(".palette-counters").forEach((el) => {
     el.textContent = `${answered} answered · ${marked} marked · ${left} left`;
+  });
+  const progressFill = document.getElementById("exam-progress-fill");
+  if (progressFill) {
+    const pct = total > 0 ? Math.round((answered / total) * 100) : 0;
+    progressFill.style.width = `${pct}%`;
+  }
+  document.querySelectorAll(".palette-filter-btn").forEach((btn) => {
+    if (btn.dataset.filter === "all") btn.textContent = `All (${total})`;
+    else if (btn.dataset.filter === "unattempted") btn.textContent = `Left (${left})`;
+    else if (btn.dataset.filter === "marked") btn.textContent = `Marked (${marked})`;
   });
 }
 
@@ -2365,13 +2409,18 @@ function renderQuestion() {
 
   question.options.forEach((opt, idx) => {
     const label = document.createElement("label");
-    label.className = "option shadow-sm";
+    label.className = "option";
     const uAns = userAnswers[currentQuestionIndex];
     const isSelected = isValidAnswer(uAns) && uAns.answer === idx;
+    const keyLetter = String.fromCharCode(65 + idx);
 
-    label.innerHTML = `<input type="radio" name="q${currentQuestionIndex}" value="${idx}" ${
-      isSelected ? "checked" : ""
-    } ${reveal ? "disabled" : ""}> <span>${opt}</span>`;
+    label.innerHTML = `
+      <input type="radio" class="visually-hidden" name="q${currentQuestionIndex}" value="${idx}" ${
+        isSelected ? "checked" : ""
+      } ${reveal ? "disabled" : ""}>
+      <span class="option-keycap" aria-hidden="true">${keyLetter}</span>
+      <span class="option-text">${opt}</span>
+    `;
     if (isSelected) label.classList.add("selected");
 
     if (reveal) {
@@ -2384,7 +2433,10 @@ function renderQuestion() {
           userAnswers[currentQuestionIndex] = {};
         userAnswers[currentQuestionIndex].answer = idx;
         if (quizMode === "practice") renderQuestion();
-        updateNavHighlights();
+        else {
+          updateNavHighlights();
+          updatePaletteCounters();
+        }
         saveQuizProgress();
       });
 
@@ -2417,9 +2469,9 @@ function renderQuestion() {
   suretyDiv.innerHTML = `
     <div class="surety-label">
       Confidence Level
-      <i class="bi bi-question-circle-fill text-muted ms-1" title="Rate how sure you are. Used for your confidence analytics."></i>
+      <i class="bi bi-question-circle-fill text-muted ms-1" title="Rate how sure you are (Shift+1 to Shift+4). Used for your confidence analytics."></i>
     </div>
-    <div class="surety-matrix shadow-sm" role="radiogroup" aria-label="Confidence Level">
+    <div class="surety-matrix" role="radiogroup" aria-label="Confidence Level">
       ${suretyOptions
         .map(
           (o) => `
@@ -2579,7 +2631,18 @@ function handleQuizKeydown(e) {
     return;
   }
 
-  if (hasModifier) return;
+  const confShiftMap = { "!": 100, "@": 75, "#": 50, "$": 0, "1": 100, "2": 75, "3": 50, "4": 0 };
+  if (e.shiftKey && !hasModifier && key in confShiftMap) {
+    e.preventDefault();
+    if (!userAnswers[currentQuestionIndex])
+      userAnswers[currentQuestionIndex] = {};
+    userAnswers[currentQuestionIndex].surety = confShiftMap[key];
+    renderQuestion();
+    saveQuizProgress();
+    return;
+  }
+
+  if (e.shiftKey || hasModifier) return;
 
   switch (key) {
     case "ArrowRight":
@@ -2672,6 +2735,11 @@ function updateNavHighlights() {
       } else {
         if (isValidAnswer(uAns)) item.classList.add("attempted");
         if (isMarked) item.classList.add("marked-nav");
+        if (paletteFilterMode === "unattempted" && isValidAnswer(uAns)) {
+          item.classList.add("palette-hidden");
+        } else if (paletteFilterMode === "marked" && !isMarked) {
+          item.classList.add("palette-hidden");
+        }
       }
 
       // Descriptive state for screen readers (P1-9)
@@ -2876,7 +2944,7 @@ function submitAll(forceSubmit = false) {
   }
 
   // Hide active quiz controls and question container so Result View is front-and-center
-  ["final-submit-btn", "prev-btn", "next-btn", "clear-btn", "question-container", "question-feedback", "bookmark-btn", "mark-review-btn"].forEach((id) => {
+  ["final-submit-btn", "prev-btn", "next-btn", "clear-btn", "question-container", "question-feedback", "bookmark-btn", "mark-review-btn", "exam-header-submit-btn", "mobile-pause-btn"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.style.display = "none";
   });

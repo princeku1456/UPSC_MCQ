@@ -10,7 +10,7 @@
       rel="stylesheet"
     />
     <link
-      href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
@@ -38,7 +38,7 @@
           <div class="ring"></div>
           <div class="ring"></div>
           <div class="ring"></div>
-          <span class="loader-icon">✨</span>
+          <i class="bi bi-mortarboard-fill text-primary loader-icon"></i>
         </div>
         <div class="loader-text-container">
           <h5 class="loader-title">MCQ Practice</h5>
@@ -586,40 +586,63 @@
     >
       <div class="container"><div id="test-content-container"></div></div>
     </section>
-    <section id="quiz-section" class="quiz-section py-5" style="display: none">
-      <div class="container">
-        <div class="d-flex justify-content-between mb-4">
-          <button
-            id="quiz-back-btn"
-            class="btn btn-primary-custom px-4 shadow"
-            onclick="exitQuiz()"
-          >
-            ← Exit
-          </button>
-        </div>
-        <div class="quiz-mobile-header d-lg-none">
-          <button
-            id="mobile-palette-btn"
-            class="btn btn-outline-secondary btn-sm"
-            data-bs-toggle="offcanvas"
-            data-bs-target="#paletteOffcanvas"
-            aria-controls="paletteOffcanvas"
-          >
-            <i class="bi bi-grid-3x3-gap-fill"></i> Palette
-          </button>
-          <span id="mobile-q-label" class="fw-bold">Q1</span>
-          <div class="d-flex align-items-center gap-2">
-            <div id="mobile-timer" class="timer-value timer-mobile" role="timer">00:00</div>
-            <button
-              id="mobile-pause-btn"
-              class="btn btn-sm btn-secondary-custom"
-              onclick="toggleTimer()"
-              type="button"
-            >
-              <i class="bi bi-pause-fill"></i>
-            </button>
+    <section id="quiz-section" class="quiz-section pb-5" style="display: none">
+      <header class="exam-header mb-4">
+        <div class="container">
+          <div class="exam-header-inner">
+            <div class="d-flex align-items-center gap-2 min-w-0">
+              <button
+                id="quiz-back-btn"
+                class="btn btn-outline-secondary btn-sm px-2 px-sm-3 fw-semibold"
+                onclick="exitQuiz()"
+                type="button"
+              >
+                ← Exit
+              </button>
+              <button
+                id="mobile-palette-btn"
+                class="btn btn-outline-secondary btn-sm d-lg-none"
+                data-bs-toggle="offcanvas"
+                data-bs-target="#paletteOffcanvas"
+                aria-controls="paletteOffcanvas"
+                type="button"
+              >
+                <i class="bi bi-grid-3x3-gap-fill"></i>
+              </button>
+              <span id="exam-header-title" class="exam-header-title">Test</span>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+              <span id="mobile-q-label" class="exam-header-q">Q1</span>
+              <div class="btn-group btn-group-sm d-none d-sm-inline-flex" role="group" aria-label="Question font size">
+                <button type="button" class="btn btn-outline-secondary" onclick="adjustQuestionFontSize(-1)" title="Decrease text size">A-</button>
+                <button type="button" class="btn btn-outline-secondary" onclick="adjustQuestionFontSize(1)" title="Increase text size">A+</button>
+              </div>
+              <div id="mobile-timer" class="exam-header-timer" role="timer">00:00</div>
+              <button
+                id="mobile-pause-btn"
+                class="btn btn-sm btn-outline-secondary"
+                onclick="toggleTimer()"
+                type="button"
+                title="Pause / Resume timer"
+              >
+                <i class="bi bi-pause-fill"></i>
+              </button>
+              <button
+                id="exam-header-submit-btn"
+                class="btn btn-success-custom btn-sm px-3 fw-bold d-none d-md-inline-flex"
+                onclick="submitAll(false)"
+                type="button"
+              >
+                Submit
+              </button>
+            </div>
           </div>
         </div>
+        <div class="exam-progress-track" aria-hidden="true">
+          <div id="exam-progress-fill" class="exam-progress-fill"></div>
+        </div>
+      </header>
+      <div class="container">
         <div class="row">
           <div class="col-lg-8 mb-4">
             <div id="quiz-content" class="quiz-box h-100"></div>
@@ -774,7 +797,7 @@
             </button>
             <button
               type="button"
-              class="btn btn-primary-custom px-5 shadow pulse-button"
+              class="btn btn-primary-custom px-5 shadow"
               id="start-quiz-btn"
             >
               <i class="bi bi-rocket-takeoff me-1"></i>Start Test
