@@ -72,11 +72,20 @@ const IDB = {
 
             request.onerror = (event) => {
                 console.error("IndexedDB error:", event.target.error);
+                this.dbPromise = null;
                 reject("IndexedDB failed to open");
             };
 
             request.onsuccess = (event) => {
-                resolve(event.target.result);
+                const db = event.target.result;
+                db.onclose = () => {
+                    this.dbPromise = null;
+                };
+                db.onversionchange = () => {
+                    db.close();
+                    this.dbPromise = null;
+                };
+                resolve(db);
             };
 
             request.onupgradeneeded = (event) => {
@@ -89,17 +98,31 @@ const IDB = {
         return this.dbPromise;
     },
 
+    async _withStore(mode, fn) {
+        let db = await this.open();
+        let transaction;
+        try {
+            transaction = db.transaction([DB_CONFIG.storeName], mode);
+        } catch (err) {
+            if (err && err.name === 'InvalidStateError') {
+                this.dbPromise = null;
+                db = await this.open();
+                transaction = db.transaction([DB_CONFIG.storeName], mode);
+            } else {
+                throw err;
+            }
+        }
+        const store = transaction.objectStore(DB_CONFIG.storeName);
+        return await new Promise((resolve, reject) => {
+            const request = fn(store);
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+    },
+
     async get(key) {
         try {
-            const db = await this.open();
-            return new Promise((resolve, reject) => {
-                const transaction = db.transaction([DB_CONFIG.storeName], 'readonly');
-                const store = transaction.objectStore(DB_CONFIG.storeName);
-                const request = store.get(key);
-
-                request.onsuccess = () => resolve(request.result);
-                request.onerror = () => reject(request.error);
-            });
+            return await this._withStore('readonly', (store) => store.get(key));
         } catch (e) {
             console.error("IDB Get Error", e);
             return null;
@@ -108,15 +131,7 @@ const IDB = {
 
     async set(key, data) {
         try {
-            const db = await this.open();
-            return new Promise((resolve, reject) => {
-                const transaction = db.transaction([DB_CONFIG.storeName], 'readwrite');
-                const store = transaction.objectStore(DB_CONFIG.storeName);
-                const request = store.put({ key, ...data });
-
-                request.onsuccess = () => resolve();
-                request.onerror = () => reject(request.error);
-            });
+            await this._withStore('readwrite', (store) => store.put({ key, ...data }));
         } catch (e) {
             console.error("IDB Set Error", e);
         }
@@ -124,15 +139,7 @@ const IDB = {
 
     async delete(key) {
         try {
-            const db = await this.open();
-            return new Promise((resolve, reject) => {
-                const transaction = db.transaction([DB_CONFIG.storeName], 'readwrite');
-                const store = transaction.objectStore(DB_CONFIG.storeName);
-                const request = store.delete(key);
-
-                request.onsuccess = () => resolve();
-                request.onerror = () => reject(request.error);
-            });
+            await this._withStore('readwrite', (store) => store.delete(key));
         } catch (e) {
             console.error("IDB Delete Error", e);
         }
@@ -140,15 +147,7 @@ const IDB = {
 
     async getAllKeys() {
         try {
-            const db = await this.open();
-            return new Promise((resolve, reject) => {
-                const transaction = db.transaction([DB_CONFIG.storeName], 'readonly');
-                const store = transaction.objectStore(DB_CONFIG.storeName);
-                const request = store.getAllKeys();
-
-                request.onsuccess = () => resolve(request.result);
-                request.onerror = () => reject(request.error);
-            });
+            return await this._withStore('readonly', (store) => store.getAllKeys());
         } catch (e) {
             console.error("IDB GetAllKeys Error", e);
             return [];
